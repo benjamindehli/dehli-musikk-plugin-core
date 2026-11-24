@@ -27,6 +27,11 @@ public:
                         float sliderPos, float minSliderPos, float maxSliderPos,
                         juce::Slider::SliderStyle, juce::Slider &) override;
 
+  /// The resize corner draws nothing. It is still there to drag, in the
+  /// window's bottom-right corner, without JUCE's diagonal lines over the
+  /// panel.
+  void drawCornerResizer(juce::Graphics &, int, int, bool, bool) override {}
+
   /// Where a cap sits in a block of two sharing one moulding.
   ///
   /// Each of the two components draws the well of the whole block, and its

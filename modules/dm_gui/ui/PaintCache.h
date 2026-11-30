@@ -44,12 +44,12 @@ private:
 };
 
 /// The last two looks of one control, kept as pictures, so a window full of
-/// controls is copied rather than drawn again when it scrolls or resizes, or
+/// controls is redrawn by copying pictures when it scrolls or resizes, or
 /// when many controls change at once. Two, because a control is often switched
 /// back and forth between two looks, such as lit and unlit.
 ///
-/// Held by the control itself. Nothing here may be static. See GrainTile in
-/// Theme.h.
+/// Held by the control itself. Everything here belongs to the instance. See
+/// GrainTile in Theme.h.
 class PaintCache {
 public:
   /// Draws `component` from a picture, or with `draw` if nothing matches
@@ -73,8 +73,8 @@ public:
         return i;
       }
 
-    // Drawn at the display's own resolution, so the picture is copied pixel
-    // for pixel rather than scaled.
+    // Drawn at the display's own resolution, so the picture is copied pixel for
+    // pixel.
     const auto w =
         juce::jmax(1, juce::roundToInt((float)bounds.getWidth() * scale));
     const auto h =

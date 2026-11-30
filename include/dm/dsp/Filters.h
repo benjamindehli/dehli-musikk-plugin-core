@@ -14,10 +14,10 @@ inline float onePole(double hz, double sampleRate) noexcept {
 }
 
 /// A curve read through its antiderivative, averaged over the step from the
-/// last input, so a sharp bend does not alias. `last` moves on to `x`.
+/// last input, so a sharp bend stays alias-free. `last` moves on to `x`.
 ///
 /// Below `flat` the divisor does more harm than the averaging does good, so
-/// the curve is read at the midpoint instead.
+/// there the curve is read at the midpoint.
 template <typename Curve, typename Integral>
 double antialiased(double x, double &last, double flat, Curve &&curve,
                    Integral &&integral) noexcept {

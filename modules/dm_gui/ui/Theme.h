@@ -20,11 +20,10 @@ int meterSegments(int height);
 /// old level leaves a smear.
 inline constexpr float kMeterGlowSpread = 3.0f;
 
-/// The track a channel's meter lights in, within the meter's whole bounds:
-/// 62 % of the width, centred, and short of each end by the bloom's reach, so
-/// the bloom rounds off inside the meter rather than being cut square by its
-/// edge. That leaves room for the lip of the recess too. Shared for the same
-/// reason as meterSegments.
+/// The track a channel's meter lights in, within the meter's whole bounds: 62 %
+/// of the width, centred, and short of each end by the bloom's reach, so the
+/// bloom rounds off inside the meter, clear of its edge. That leaves room for
+/// the lip of the recess too. Shared for the same reason as meterSegments.
 juce::Rectangle<float> meterTrack(juce::Rectangle<float> whole);
 
 /// Lamp i of a meter of count lamps, counted from the bottom of the track.
@@ -50,34 +49,35 @@ inline const juce::Colour groove{0xff090b0e};
 inline const juce::Colour outline{0xff222830};
 inline const juce::Colour text{0xffd9dfe7};
 inline const juce::Colour textDim{0xff77828d};
-/// The global controls, in a cyan the channel colours never reach.
+/// The global controls, in a cyan kept apart from every channel colour.
 inline const juce::Colour accent{0xff62bbd9};
 /// The lamp behind a lit mute button.
 inline const juce::Colour muteOn{0xffee563f};
 /// The lamp behind a lit solo button.
 inline const juce::Colour soloOn{0xffe8c34a};
 
-/// A control waiting for MIDI Learn, in a violet nothing else uses.
+/// A control waiting for MIDI Learn, in a violet used for this alone.
 inline const juce::Colour learning{0xffb07bd4};
 } // namespace colours
 
 /// A tile of fine monochrome noise laid over the panels, built once and shared.
 /// Deterministic, so screenshots are repeatable.
 ///
-/// Held through a SharedResourcePointer, never a static: releasing a Direct2D
-/// backed image under the Windows loader lock at unload hangs the host. The
-/// last LookAndFeel holds it, so it dies with the editor.
+/// Held through a SharedResourcePointer. As a static it would be released
+/// under the Windows loader lock at unload, and releasing a Direct2D backed
+/// image there hangs the host. The last LookAndFeel holds it, so it dies with
+/// the editor.
 struct GrainTile {
   GrainTile();
   juce::Image image;
 };
 
 /// How many times the tile has been built, so a test can check it is released
-/// with the editor rather than kept for the life of the process.
+/// with the editor.
 int grainTileBuildCount();
 
-/// The grain tile. Returned by value, since a reference would dangle when no
-/// look and feel is alive to hold the shared tile.
+/// The grain tile. Returned by value, since a reference would dangle once the
+/// last look and feel holding the shared tile is gone.
 juce::Image grainTile();
 
 /// Lays the grain over an area at the weight the panels use.
@@ -86,7 +86,7 @@ void paintGrain(juce::Graphics &, juce::Rectangle<int> area);
 /// A switch drawn as a white plastic cap with a lamp behind it.
 ///
 /// textColourOnId is the lamp colour, shown only when the button is on.
-/// textColourOffId is not used. See LookAndFeel::lampFace.
+/// textColourOffId is ignored. See LookAndFeel::lampFace.
 class GlowButton : public juce::TextButton {
 public:
   /// Drawn in place of the word, in the colour the word would have had. The
@@ -95,7 +95,8 @@ public:
       onIcon;
 
   /// Says that what onIcon draws has changed, and repaints. Needed because the
-  /// paint cache cannot compare functions and would show the old icon.
+  /// paint cache compares this count in place of the function, and would
+  /// otherwise show the old icon.
   void iconChanged() {
     ++iconRevision;
     repaint();
@@ -120,7 +121,7 @@ class ScreenSwitch : public juce::Button {
 public:
   ScreenSwitch() : juce::Button({}) {}
 
-  /// What the letter lights in. Accent unless told otherwise.
+  /// What the letter lights in. Accent by default.
   juce::Colour lamp = colours::accent;
 
   /// Drawn in place of the letter, in the colour the letter would have had.
@@ -128,7 +129,7 @@ public:
       onIcon;
 
   /// How far along a bar under the letters is lit, nought to one, for a lamp
-  /// that says how much as well as whether. None while negative, and only
+  /// that says how much as well as whether. Hidden while negative, and only
   /// drawn while the lamp is on. Repaints on a change.
   void setLevel(float newLevel);
   float getLevel() const noexcept { return level; }

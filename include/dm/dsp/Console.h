@@ -18,8 +18,9 @@ namespace console {
 
 /// The transformer's core saturates on flux, the signal integrated over time,
 /// so the lows saturate first. The input through one pole at kFluxHz runs into
-/// a knee at kFluxLimit of hardness kFluxKnee, and what it cannot carry is lost
-/// from the output. Fitted to the measured third harmonic from 30 to 120 Hz.
+/// a knee at kFluxLimit of hardness kFluxKnee, and the excess over what it can
+/// carry is lost from the output. Fitted to the measured third harmonic from 30
+/// to 120 Hz.
 inline constexpr double kFluxHz = 15.24;
 inline constexpr double kFluxLimit = 0.671;
 inline constexpr double kFluxKnee = 2.35;
@@ -45,7 +46,7 @@ inline constexpr double kCompSlowRelease = 3.47;
 inline constexpr double kCompSlowCharge = 1.301;
 inline constexpr double kCompSidechainHz = 120.0;
 
-/// The tape stage, which has no time constant: kTapeShare of the signal,
+/// The tape stage, which is instantaneous: kTapeShare of the signal,
 /// through a low shelf of kTapeLowDb below kTapeLowHz, runs into a hard limit
 /// at kTapeLimitDb and the clipped part is taken off. That gives a third
 /// harmonic that rises fast just over the limit and then holds near -34 dB, as
@@ -65,8 +66,8 @@ inline constexpr double kCouplingHz = 15.1;
 
 /// The console's three units, run on both channels in place.
 ///
-/// Adds no latency. The tape stage's hard limit is read as its average over
-/// each step by its antiderivative, so it does not alias.
+/// Adds zero latency. The tape stage's hard limit is read as its average over
+/// each step by its antiderivative, so it is alias-free.
 class Console {
 public:
   /// Works out the coefficients for the sample rate and clears the state.

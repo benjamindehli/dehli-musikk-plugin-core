@@ -9,7 +9,7 @@ namespace dm::ui {
 void Slider::paint(juce::Graphics &g) {
   // Everything the look and feel reads to draw this control: its value,
   // whether it is enabled, its colours, and every property, so a property
-  // added later cannot leave a stale picture behind.
+  // added later redraws the picture when it changes, too.
   LookKey key;
   key.add(getValue()).add(isEnabled()).add(getProperties());
 
@@ -25,7 +25,7 @@ void Slider::paint(juce::Graphics &g) {
 
 LabelledKnob::LabelledKnob(juce::String captionText, juce::Colour fill)
     : caption(std::move(captionText)) {
-  // The caption is the spoken name too, unless the owner sets another. Read
+  // The caption is the spoken name too, until the owner sets another. Read
   // from the member, since captionText has been moved from.
   slider.setTitle(caption);
 
@@ -135,8 +135,8 @@ uint8_t segmentsFor(char c) {
   }
 }
 
-/// Whether a character is the decimal point, which every cell has beside it
-/// rather than taking a cell of its own.
+/// Whether a character is the decimal point, which sits in the room every cell
+/// has beside it.
 bool isNarrow(char c) { return c == '.'; }
 
 /// One segment, as an elongated hexagon with mitred ends.
@@ -148,7 +148,7 @@ juce::Path segmentShape(juce::Rectangle<float> r, float noseScale = 1.0f) {
   const auto thick = flat ? r.getHeight() : r.getWidth();
   const auto along = flat ? r.getWidth() : r.getHeight();
 
-  // Never more than the bar can give, or a short bar becomes two triangles.
+  // At most what the bar can give, or a short bar becomes two triangles.
   const auto nose = juce::jmin(thick * 0.5f, along * 0.42f) * noseScale;
 
   juce::Path p;
@@ -183,7 +183,7 @@ juce::Path segmentShape(juce::Rectangle<float> r, float noseScale = 1.0f) {
 //     e  m l k  c
 //      ddddddd
 //
-// For the displays that spell names, which seven bars cannot do.
+// For the displays that spell names, which takes more than seven bars.
 constexpr uint16_t kStA = 1 << 0, kStB = 1 << 1, kStC = 1 << 2, kStD = 1 << 3,
                    kStE = 1 << 4, kStF = 1 << 5, kStG1 = 1 << 6, kStG2 = 1 << 7,
                    kStH = 1 << 8, kStI = 1 << 9, kStJ = 1 << 10, kStK = 1 << 11,
@@ -290,7 +290,7 @@ uint16_t starburstFor(char c) {
   case '!':
     return kStI | kStL;
 
-  // A space is a cell with nothing lit.
+  // A space is a cell with every bar unlit.
   case ' ':
     return 0;
 
@@ -302,8 +302,8 @@ uint16_t starburstFor(char c) {
 
 bool SegmentDisplay::canDraw(char c, Bars bars) {
   if (bars == Bars::Fourteen)
-    // A space has no bars lit and is still a character it can show, so the
-    // table's zero cannot be the answer on its own here.
+    // A space has every bar unlit and is still a character it can show, so
+    // here the table's zero needs the check for a space beside it.
     return isNarrow(c) || c == ' ' ||
            starburstFor((char)juce::CharacterFunctions::toUpperCase(c)) != 0;
 
@@ -329,7 +329,7 @@ juce::String SegmentDisplay::squeeze(const juce::String &name, int cells) {
     kept.push_back(upper[i]);
 
   const auto drop = [&kept, cells](bool (*wanted)(juce::juce_wchar)) {
-    // From the right, and never index zero, so the name keeps its first
+    // From the right, stopping before index zero, so the name keeps its first
     // character.
     for (auto i = (int)kept.size() - 1; i > 0 && (int)kept.size() > cells; --i)
       if (wanted(kept[(size_t)i]))
@@ -351,8 +351,8 @@ juce::String SegmentDisplay::squeeze(const juce::String &name, int cells) {
 
 void SegmentDisplay::setReading(const juce::String &digits, bool isActive) {
   // Upper case and fitted to the cells here, so getReading returns what the
-  // cells show. A sharp goes to the sign rather than a cell, so the name is
-  // fitted without it.
+  // cells show. A sharp goes to the sign, so the name is fitted with the sharp
+  // taken out.
   const auto sharp = sharpSign && digits.containsChar('#');
   const auto name = sharpSign ? digits.removeCharacters("#") : digits;
   const auto shown =
@@ -401,7 +401,7 @@ void SegmentDisplay::paintGlyph(juce::Graphics &g, juce::Rectangle<float> area,
                                 juce::Colour off) const {
   const auto lit = segmentsFor(c);
 
-  // Every bar is drawn whether it is lit or not.
+  // Every bar is drawn, lit or unlit.
   const auto t = juce::jmax(1.0f, area.getHeight() * 0.16f);
 
   // The gap between segments. Below about a fifth of a bar's thickness the
@@ -430,7 +430,7 @@ void SegmentDisplay::paintGlyph(juce::Graphics &g, juce::Rectangle<float> area,
     const bool isLit = (lit & bar.flag) != 0;
     const auto shape = segmentShape(bar.r.translated(area.getX(), area.getY()));
 
-    // No bloom, which at this size reads as blur.
+    // A flat fill, since a bloom at this size reads as blur.
     g.setColour(isLit ? on : off);
     g.fillPath(shape);
   }
@@ -441,8 +441,8 @@ void SegmentDisplay::paintStarburst(juce::Graphics &g,
                                     juce::Colour on, juce::Colour off) const {
   const auto lit = starburstFor(c);
 
-  // Thinner than a seven-bar cell's, so the four diagonals do not meet in a
-  // blot.
+  // Thinner than a seven-bar cell's, so the four diagonals stay distinct where
+  // they meet.
   const auto t = juce::jmax(1.0f, area.getHeight() * 0.095f);
   // A little wider than the seven-bar gap, to keep clear of the diagonals.
   const auto gap = t * 0.32f;
@@ -483,18 +483,18 @@ void SegmentDisplay::paintStarburst(juce::Graphics &g,
     const bool isLit = (lit & bar.flag) != 0;
     const bool inside = bar.flag == kStI || bar.flag == kStL;
     // The two halves of the middle are short enough that a full mitre at
-    // each end leaves them a point, so they take a short bevel instead.
+    // each end leaves them a point, so they take a short bevel.
     const bool middle = bar.flag == kStG1 || bar.flag == kStG2;
     const auto shape = segmentShape(bar.r.translated(area.getX(), area.getY()),
                                     middle ? 0.35f : 1.0f);
 
-    // No bloom, which at this size reads as blur.
+    // A flat fill, since a bloom at this size reads as blur.
     g.setColour(isLit ? on : inside ? inner : off);
     g.fillPath(shape);
   }
 
   // The four diagonals, from each corner of the cell to its middle. Trimmed
-  // along their own direction, since a cell is not square.
+  // along their own direction, since a cell's width and height differ.
   const auto cx = w * 0.5f;
   const auto cy = h * 0.5f;
   const auto corner = t * 0.9f;
@@ -599,7 +599,7 @@ void SegmentDisplay::paintReading(juce::Graphics &g) {
   const auto rest = bars == Bars::Fourteen ? 0.55f : 1.0f;
   const auto off = lamp.withAlpha((hovered ? 0.20f : 0.12f) * rest);
 
-  // Inactive shows only unlit bars. A segment is lit or it is not.
+  // Inactive shows only unlit bars. A segment is either lit or unlit.
   const auto lit = active ? lamp.withAlpha(0.95f) : off;
 
   // Set into the panel, using the pixel of margin around the ground.
@@ -691,8 +691,7 @@ void SegmentDisplay::paintReading(juce::Graphics &g) {
   int used = 0;
   bool over = false;
 
-  // Off draws as if there were no reading at all, so nothing it would have
-  // lit shows in any shade.
+  // Off draws as an empty reading, so every bar it would have lit stays unlit.
   for (auto ch : active ? reading : juce::String()) {
     const auto c = (char)ch;
 
@@ -798,7 +797,7 @@ void ActivityLamp::paint(juce::Graphics &g) {
   // for its lip.
   paintRecess(g, lamp, diameter * 0.5f);
 
-  // Unlit is the channel colour at low alpha rather than nothing.
+  // Unlit is the channel colour at low alpha, so the lamp still shows.
   const auto lit = (float)step / (float)kSteps;
 
   // The same bloom the meters get, only when lit and inside the lamp's own
@@ -811,8 +810,8 @@ void ActivityLamp::paint(juce::Graphics &g) {
     g.fillEllipse(lamp.expanded(diameter * 0.18f));
   }
 
-  // Blended against the backdrop rather than drawn at that alpha, so the face
-  // is opaque and covers the recess shadow under it.
+  // Blended against the backdrop and drawn solid, so the face is opaque and
+  // covers the recess shadow under it.
   g.setColour(isOpaque()
                   ? backdrop.interpolatedWith(colour, 0.16f + 0.84f * lit)
                   : colour.withAlpha(0.16f + 0.84f * lit));
@@ -841,7 +840,7 @@ juce::Rectangle<int> LevelMeter::push(float level) {
                              48.0f);
 
   // Instant rise and a gentle fall, so a partial decaying under its own
-  // envelope reads as a decay rather than as flicker.
+  // envelope reads as a smooth decay.
   const float next =
       norm > displayed ? norm : juce::jmax(norm, displayed - 0.06f);
 
@@ -855,7 +854,7 @@ juce::Rectangle<int> LevelMeter::push(float level) {
   auto after = before;
 
   // A lamp lights when the level reaches it, and goes out only once the level
-  // has fallen clear of it, so a level on a boundary does not flicker.
+  // has fallen clear of it, so a level on a boundary holds steady.
   constexpr float kClearOf = 0.3f;
 
   while (after < count && exact >= (float)after + 1.0f)
@@ -866,11 +865,11 @@ juce::Rectangle<int> LevelMeter::push(float level) {
 
   lit = after;
 
-  // Most frames change no lamp and cost nothing.
+  // Most frames leave every lamp as it was and return straight away.
   if (before == after)
     return {};
 
-  // Only the lamps that lit or went out. Not repainted here: the editor
+  // Only the lamps that lit or went out. The editor does the repaint: it
   // merges these from every meter and invalidates once.
   const auto track = meterTrack(getLocalBounds().toFloat());
   const auto lo = juce::jmin(before, after);
@@ -887,8 +886,8 @@ juce::Rectangle<int> LevelMeter::push(float level) {
   // run, plus a pixel for the rounding above.
   const auto margin = (int)kMeterGlowSpread + 1;
 
-  // Out to the whole pixels the edges fall in, since the lamps' edges are not
-  // on pixel boundaries.
+  // Out to the whole pixels the edges fall in, since the lamps' edges can fall
+  // part way across a pixel.
   const auto y0 = (int)std::floor(top) - margin;
   const auto y1 = (int)std::ceil(bottom) + margin;
 
@@ -921,18 +920,18 @@ void LevelMeter::paint(juce::Graphics &g) {
   const auto off = colour.withAlpha(0.13f);
 
   // Bloom around the lit run, drawn once for the whole run, rounded at both
-  // ends inside the component's bounds so the invalidated band need not grow.
+  // ends inside the component's bounds so the invalidated band keeps its size.
   const auto litTop =
       onNow > 0 ? meterLamp(track, count, onNow - 1).getY() : track.getBottom();
   const auto room = juce::jmax(0.0f, (full.getWidth() - trackW) * 0.5f);
   const auto spread = juce::jmin(kMeterGlowSpread, room);
 
   // The foot is the same however long the run is, so it is drawn on its own,
-  // below a seam half way up the bottom lamp, from a shape that does not change
-  // with the run. One rounded rectangle the length of the run comes out a shade
-  // different at its foot as the run grows or shrinks, outside the band the
-  // meter asks to have repainted. Each part runs on well past the seam, so
-  // neither has a corner near it.
+  // below a seam half way up the bottom lamp, from a fixed shape. One rounded
+  // rectangle the length of the run comes out a shade different at its foot as
+  // the run grows or shrinks, outside the band the meter asks to have
+  // repainted. Each part runs on well past the seam, so both keep their corners
+  // well away from it.
   const auto seam = (int)std::floor(track.getBottom() - step * 0.5f);
   const auto upper = juce::Rectangle<float>(
       track.getX(), litTop, track.getWidth(), full.getBottom() + 8.0f - litTop);
@@ -958,7 +957,7 @@ void LevelMeter::paint(juce::Graphics &g) {
   };
 
   // Under the recess, as a lamp's glow is, so the lip reads the same lit or
-  // not.
+  // unlit.
   if (onNow > 0)
     bloom();
 
@@ -1052,7 +1051,7 @@ bool StereoOutputMeter::Bar::advance(float level, int count) {
   const auto wasPeak = peakLamp;
 
   // The same hysteresis as the channel meters, so a level sitting on a
-  // boundary does not flicker.
+  // boundary holds steady.
   constexpr float kClearOf = 0.3f;
 
   const auto exact = juce::jlimit(0.0f, 1.0f, displayed) * (float)count;

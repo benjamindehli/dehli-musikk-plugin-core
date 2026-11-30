@@ -90,8 +90,8 @@ void ScreenSwitch::paintButton(juce::Graphics &g, bool highlighted, bool) {
 }
 
 void GlowButton::paintButton(juce::Graphics &g, bool highlighted, bool down) {
-  // The icon is a function and cannot be compared, so the key holds a count
-  // of its changes instead. See iconChanged.
+  // The icon is a function, so the key holds a count of its changes, which it
+  // can compare. See iconChanged.
   LookKey key;
   key.add(getButtonText())
       .add(getToggleState())
@@ -122,13 +122,14 @@ void GlowButton::paintCap(juce::Graphics &g, bool highlighted, bool down) {
 
   const auto h = (float)getHeight();
 
-  // The cap rather than the whole button, which includes the bezel.
+  // The cap alone. The whole button includes the bezel.
   const auto cap = LookAndFeel::lampCapBounds(getLocalBounds().toFloat(),
                                               LookAndFeel::lampGangOf(*this));
 
   // An icon takes a flat opaque ink, mixed against the plastic here. Icons are
   // overlapping shapes, and a translucent colour would show the overlaps. The
-  // plastic is the lamp the face lights, not the cap colour asked for.
+  // plastic is the lamp the face lights, which can differ from the cap colour
+  // asked for.
   if (onIcon != nullptr) {
     const auto plastic = LookAndFeel::lampFace(
         LookAndFeel::lampColourOf(*this, fill), getToggleState());
@@ -140,8 +141,8 @@ void GlowButton::paintCap(juce::Graphics &g, bool highlighted, bool down) {
 
   const auto font = makeFont(juce::jlimit(8.0f, 13.0f, h * 0.58f), true);
 
-  // Centred on the cap, since a ganged cap is not centred in its button, but
-  // as wide as the button, since the longest words would not fit the cap.
+  // Centred on the cap, since a ganged cap sits off centre in its button, but
+  // as wide as the button, since the longest words are wider than the cap.
   const auto line = juce::Rectangle<float>((float)getWidth(), h)
                         .withCentre({cap.getCentreX(), h * 0.5f});
 

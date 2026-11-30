@@ -15,17 +15,17 @@ namespace dm::ui {
 /// holding it.
 ///
 /// Knowing that tells a change from a drag apart from one from automation or a
-/// preset load, so a plugin can pass on what the user did without passing on
-/// its own changes and feeding back.
+/// preset load, so a plugin can pass on what the user did and keep its own
+/// changes to itself, which would otherwise feed back.
 class Slider : public juce::Slider {
 public:
   /// A right-click is left to the parent, for a menu. The slider would start a
-  /// drag it never ends, since the mouse-up goes to the menu.
+  /// drag that stays open, since the mouse-up goes to the menu.
   void mouseDown(const juce::MouseEvent &e) override {
     if (e.mods.isPopupMenu())
       return;
 
-    // A drawn drag never becomes a slider drag, or this fader would move twice.
+    // A drawn drag stays a drawn drag, or this fader would move twice.
     if (onDrawStart != nullptr && onDrawStart(e)) {
       drawing = true;
       return;
@@ -84,8 +84,8 @@ public:
 
   std::function<void()> onUserDragStart, onUserDragEnd;
 
-  /// Drawn from a cached picture when nothing that decides its look has
-  /// changed. See paint for what counts as a change.
+  /// Drawn from a cached picture while everything that decides its look stays
+  /// the same. See paint for what counts as a change.
   void paint(juce::Graphics &) override;
 
 private:
@@ -97,8 +97,8 @@ private:
 
 /// A knob with a caption underneath.
 ///
-/// For a control that stands on its own, rather than in a row whose captions
-/// are drawn elsewhere.
+/// For a control that stands on its own. In a row, the captions are drawn
+/// elsewhere.
 class LabelledKnob : public juce::Component {
 public:
   explicit LabelledKnob(juce::String captionText,
@@ -109,8 +109,7 @@ public:
 
   /// Where the dial sits inside bounds of this size.
   ///
-  /// Public so a panel can line buttons up with the dials rather than with the
-  /// middle of the row.
+  /// Public so a panel can line buttons up with the dials themselves.
   static juce::Rectangle<int> dialBounds(juce::Rectangle<int>);
 
   /// Where the caption under the dial sits, so a group name can share its line.
@@ -140,7 +139,7 @@ public:
   /// The most cells a display can have.
   static constexpr int kMaxCells = 16;
 
-  /// @param unit   drawn small beside the digits, or empty for none.
+  /// @param unit   drawn small beside the digits, or empty for digits alone.
   /// @param cells  how many cells the display has. Fixed, so the figures are
   ///               the same size whatever they say.
   explicit SegmentDisplay(juce::String unit, Bars bars = Bars::Seven,
@@ -157,8 +156,7 @@ public:
   /// reading has a # in it.
   void showSharpSign(bool shouldShow);
 
-  /// What the bars light in, and what tints the glass. Accent unless told
-  /// otherwise.
+  /// What the bars light in, and what tints the glass. Accent by default.
   void setLampColour(juce::Colour);
   juce::Colour getLampColour() const noexcept { return lamp; }
 
@@ -171,9 +169,9 @@ public:
 
   /// Fits a name to a fixed number of cells.
   ///
-  /// Upper case, then spaces go from the right, then vowels (not Y), then the
-  /// rest is cut. The first character is always kept. Shorter names come back
-  /// padded to exactly @p cells characters.
+  /// Upper case, then spaces go from the right, then the vowels A, E, I, O and
+  /// U, then the rest is cut. The first character is always kept. Shorter names
+  /// come back padded to exactly @p cells characters.
   static juce::String squeeze(const juce::String &, int cells);
 
   /// How many of the reading's characters the last paint had room for, so
@@ -200,7 +198,7 @@ public:
   void mouseExit(const juce::MouseEvent &) override;
 
   /// Announces a display with an onClick as a button, so a screen reader can
-  /// name and press it. A plain readout gets no handler of its own.
+  /// name and press it. A plain readout gets the component's default handler.
   std::unique_ptr<juce::AccessibilityHandler>
   createAccessibilityHandler() override;
 
@@ -246,11 +244,12 @@ public:
   /// The channel background behind this meter, at its top and bottom edges.
   ///
   /// Given these, the meter paints its own backdrop and declares itself
-  /// opaque, so the channel underneath is not redrawn when a lamp changes.
+  /// opaque, so a lamp change repaints only the meter.
   void setBackdrop(juce::Colour top, juce::Colour bottom);
 
   /// @param level  linear amplitude from the audio thread, 0 to 1.
-  /// @returns the region it asked to have repainted, empty when nothing moved.
+  /// @returns the region it asked to have repainted, empty when every lamp
+  /// held still.
   ///
   juce::Rectangle<int> push(float level);
 
@@ -263,8 +262,8 @@ private:
   juce::Colour backdropTop, backdropBottom;
   float displayed = 0.0f;
 
-  /// How many lamps are lit. Kept rather than derived so it can hold still
-  /// while the level wobbles across a boundary.
+  /// How many lamps are lit. Stored, so it can hold still while the level
+  /// wobbles across a boundary.
   int lit = 0;
 };
 
@@ -297,13 +296,13 @@ private:
 };
 
 /// The stereo output meter: two segmented bars with a peak hold, lying down
-/// unless stood up. It only repaints when a lamp changes.
+/// until stood up. It only repaints when a lamp changes.
 class StereoOutputMeter : public juce::Component {
 public:
   StereoOutputMeter() { setInterceptsMouseClicks(false, false); }
 
   /// The strip along the bottom, or down the left side when standing, that
-  /// carries the decibel marks rather than any lamps.
+  /// carries the decibel marks alone.
   static constexpr int kScaleHeight = 4;
 
   /// Where the two bars are, beside the scale. A fader can lie over this.
@@ -319,7 +318,7 @@ public:
 
   /// The lamps' colours: @p low up to -4 dB or so, turning to @p high, then to
   /// @p top in the last lamps before full scale. The accent, the solo yellow
-  /// and the mute red unless told otherwise.
+  /// and the mute red by default.
   void setLampColours(juce::Colour low, juce::Colour high, juce::Colour top);
 
   /// The colour of the lamp standing at this fraction of full scale.
@@ -340,7 +339,7 @@ private:
     int hold = 0;
 
     /// Lamps alight, and the one holding the peak, or -1 when there is none.
-    /// Kept rather than derived so they hold still at a boundary.
+    /// Stored, so they hold still at a boundary.
     int lit = 0;
     int peakLamp = -1;
 

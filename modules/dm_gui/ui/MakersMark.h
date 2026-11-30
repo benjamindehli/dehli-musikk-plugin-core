@@ -1,7 +1,7 @@
 #pragma once
 
-// The Dehli Musikk logo as SVG, so every plugin carries it without a binary
-// data step of its own. Included by LookAndFeel.cpp alone.
+// The Dehli Musikk logo as SVG, so every plugin carries it as source code
+// alone. Included by LookAndFeel.cpp alone.
 
 namespace dm::ui {
 namespace {

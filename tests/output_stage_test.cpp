@@ -1,5 +1,5 @@
 // The output stage and its two measured machines, the console and the
-// cassette. Builds with any C++17 compiler and nothing else:
+// cassette. Builds with any C++17 compiler alone:
 //
 //   c++ -std=c++17 -I include tests/output_stage_test.cpp src/dsp/*.cpp
 #include <algorithm>
@@ -58,7 +58,7 @@ double binMagnitude(const std::vector<float> &x, double freq,
 /// The output stage: five ways to run out of room, all of them bounded, since
 /// the host was told what to expect. Soft is bit for bit what it was, each type
 /// differs in the way it claims to, and the limiter holds the ceiling itself,
-/// with or without its lookahead.
+/// with its lookahead on or off.
 void testOutputStage() {
   section("The output stage");
 
@@ -96,7 +96,7 @@ void testOutputStage() {
     const auto type = (ClipType)i;
 
     // Far past anything the instrument can produce, so the answer is about the
-    // shape rather than about what happens to reach it.
+    // shape, whatever happens to reach it.
     for (float drive : {1.01f, 2.0f, 11.0f, 400.0f}) {
       const auto out = run(type, drive);
 
@@ -141,8 +141,8 @@ void testOutputStage() {
       const float x = before[i];
       const float a = std::abs(x);
 
-      // The old function, written out rather than called, so this compares
-      // against the formula and not against the code under test.
+      // The old function, written out here, so this compares against the
+      // formula itself, independent of the code under test.
       float want = x;
       if (a > 0.7f) {
         const float over = (a - 0.7f) / 0.3f;
@@ -165,7 +165,7 @@ void testOutputStage() {
   };
 
   // Soft and Hard fold both halves alike, so the even harmonics cancel.
-  // Asymmetric does not, which is the whole of what it is for.
+  // Asymmetric keeps them, which is the whole of what it is for.
   const auto soft2 = harmonic(ClipType::Soft, 2.0f, 2.0);
   const auto asym2 = harmonic(ClipType::Asymmetric, 2.0f, 2.0);
 
@@ -173,8 +173,8 @@ void testOutputStage() {
   check(asym2 > 20.0 * soft2 + 1.0e-6,
         "Asymmetric puts a second harmonic where Soft puts none");
 
-  // A limiter turns the signal down rather than bending it, so what comes out
-  // is still a sine where a clipper's is not. The bound is tight on purpose: a
+  // A limiter turns the signal down and keeps its shape, so what comes out is
+  // still a sine where a clipper's is bent. The bound is tight on purpose: a
   // gain that jumps into place holds the ceiling but puts 0.00185 into the
   // third harmonic, where the lookahead and the two box filters give 0.00012.
   const auto hard3 = harmonic(ClipType::Hard, 2.0f, 3.0);
@@ -192,10 +192,10 @@ void testOutputStage() {
   std::printf("  fifth harmonic: soft %.5f, fold %.5f\n", soft5, fold5);
   check(fold5 > soft5 * 2.0, "and Fold generates far more than Soft");
 
-  // ---- below the knee nothing touches it ---------------------------------
+  // ---- below the knee it passes untouched --------------------------------
   //
-  // The input is built once and kept, since 0.4f and 0.4 are not the same
-  // number.
+  // The input is built once and kept, since 0.4f and 0.4 are different
+  // numbers.
   {
     std::vector<float> in((size_t)kN);
     for (int n = 0; n < kN; ++n)
@@ -224,19 +224,18 @@ void testOutputStage() {
     check(moved == 0, "and a signal under the knee comes through untouched");
   }
 
-  // ---- the limiter limits, rather than leaving it to the backstop ---------
+  // ---- the limiter limits, and the backstop stays idle --------------------
   //
   // With the lookahead the gain is in place before the peak lands, so the hard
-  // clip behind it has nothing to do. Asserted as a ceiling below unity rather
-  // than as a count of clipped samples, since anything at unity got there by
-  // being cut off.
+  // clip behind it stays idle. Asserted as a ceiling below unity, since
+  // anything at unity got there by being cut off.
   {
     OutputStage stage;
     stage.prepare(sr);
 
-    // Silence, then a loud sine arriving at full amplitude with no ramp. The
+    // Silence, then a loud sine arriving at full amplitude at once. The
     // envelopes in this instrument open in as little as 0.2 ms, so an onset
-    // this abrupt is not far past what it really produces.
+    // this abrupt is only a little past what it really produces.
     std::vector<float> l((size_t)kN), r((size_t)kN);
 
     for (int n = kN / 4; n < kN; ++n) {
@@ -249,8 +248,8 @@ void testOutputStage() {
     stage.process(l.data(), r.data(), kN, ClipType::Limiter, true, true);
 
     // Four milliseconds from the onset, twice the lookahead. Fixed in
-    // milliseconds rather than taken from latency(), so a zero latency cannot
-    // leave an empty window that passes.
+    // milliseconds, independent of latency(), so a zero latency still leaves
+    // samples in the window to fail on.
     const int onsetSamples = (int)(0.004 * sr);
 
     float onset = 0.0f;
@@ -265,10 +264,10 @@ void testOutputStage() {
               std::to_string(onset) + ")");
   }
 
-  // ---- and without its window it is rougher, not broken -------------------
+  // ---- and with its window off it is rougher and still works -------------
   //
-  // With no lookahead the detector sees one sample, so the gain is exact and
-  // immediate and the ceiling still holds. What is lost is the smoothing,
+  // With the lookahead off the detector sees one sample, so the gain is exact
+  // and immediate and the ceiling still holds. What is lost is the smoothing,
   // since a gain that steps is itself a distortion.
   {
     const auto limited = [&](bool ahead) {
@@ -306,8 +305,8 @@ void testOutputStage() {
           "and still holds the ceiling without it (" +
               std::to_string(std::abs(without.first)) + ")");
 
-    // A steady sine rather than the onset above, since what is being compared
-    // is how the gain moves once it is working rather than how it arrives.
+    // A steady sine, since what is being compared is how the gain moves once
+    // it is working. The onset above covers how it arrives.
     const auto steady = [&](bool ahead) {
       OutputStage stage;
       stage.prepare(sr);
@@ -500,8 +499,9 @@ void testConsole() {
 
   {
     // The same burst at 60 Hz and at 400 Hz on both sides, read on the bed.
-    // Over 100 ms with a taper, which keeps a loud 60 Hz out of the reading
-    // of the bed's 1 kHz, where 5 ms with none lets it straight in.
+    // Over 100 ms with a taper, which keeps a loud 60 Hz out of the reading of
+    // the bed's 1 kHz, where 5 ms with a rectangular window lets it straight
+    // in.
     const auto bedAt = [](const std::vector<float> &x, int at) {
       const int n = 4800;
       std::complex<double> h{};
@@ -636,9 +636,9 @@ void testCassette() {
   // ---- the speed -----------------------------------------------------------
   {
     // A 3150 Hz tone's period over 16 cycles at a time, which is the speed the
-    // tape played it back at. Sixteen rather than one, since a single cycle's
-    // two crossings move with the hiss as much as with the speed. That keeps
-    // what flutters below about 100 Hz, which is most of it.
+    // tape played it back at. Sixteen, since a single cycle's two crossings
+    // move with the hiss as much as with the speed. That keeps what flutters
+    // below about 100 Hz, which is most of it.
     constexpr int kN = 480000;
     OutputStage stage;
     stage.prepare(sr);
@@ -703,7 +703,7 @@ void testCassette() {
 
       // What is left once the tone and its harmonics are taken out: the
       // difference between neighbouring cycles, which a steady 125 Hz tone
-      // repeats every 384 samples and hiss does not.
+      // repeats every 384 samples while hiss changes from cycle to cycle.
       double power = 0.0;
       int count = 0;
 
@@ -729,8 +729,9 @@ void testCassette() {
   // ---- chosen part way through a note ---------------------------------------
   //
   // It runs only while chosen, so choosing it mid-note starts it from rest,
-  // with its delay empty, and the output fades to it over 30 ms. Without the
-  // fade the first millisecond would be silence with a step on each side.
+  // with its delay empty, and the output fades to it over 30 ms. The fade
+  // covers the first millisecond, which would otherwise be silence with a step
+  // on each side.
   {
     OutputStage stage;
     stage.prepare(sr);
@@ -761,11 +762,11 @@ void testCassette() {
                            "without a click");
   }
 
-  // ---- a NaN, which must not become a table index ---------------------------
+  // ---- a NaN, which must stay a NaN -----------------------------------------
   //
   // The recorder runs on every sample whatever machine is chosen, and its limit
-  // is read from a table, so a NaN arriving there must come out as a NaN and
-  // not as an index into the table. A build with -fsanitize=float-cast-overflow
+  // is read from a table, so a NaN arriving there must come out as a NaN, away
+  // from any lookup in the table. A build with -fsanitize=float-cast-overflow
   // reports the conversion if it happens.
   {
     OutputStage stage;
@@ -838,11 +839,11 @@ void testPrint() {
         "at a moderate level it carries the console's third harmonic, where "
         "the deck alone is clean");
 
-  // The hiss under a quiet note, what is left once the note is taken out:
-  // the difference between neighbouring cycles of a 125 Hz tone, which
-  // repeats every 384 samples where hiss does not. At -38 dBFS, quiet enough
-  // that the flutter's own difference between cycles stays under the hiss,
-  // and loud enough to hold the hiss gate open.
+  // The hiss under a quiet note, what is left once the note is taken out: the
+  // difference between neighbouring cycles of a 125 Hz tone, which repeats
+  // every 384 samples while hiss changes from cycle to cycle. At -38 dBFS,
+  // quiet enough that the flutter's own difference between cycles stays under
+  // the hiss, and loud enough to hold the hiss gate open.
   const auto hissUnder = [](ClipType type) {
     constexpr int kN = 96000;
     OutputStage stage;
@@ -883,8 +884,8 @@ void testPrint() {
 
 int main() {
   // Unbuffered, so a crash leaves behind everything printed up to it. ctest
-  // reads the output through a pipe, which buffers it. Not _IOLBF, which the
-  // Windows CRT treats as full buffering.
+  // reads the output through a pipe, which buffers it. _IONBF, since the
+  // Windows CRT treats _IOLBF as full buffering.
   std::setvbuf(stdout, nullptr, _IONBF, 0);
 
   testOutputStage();

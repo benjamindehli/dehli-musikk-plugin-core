@@ -27,12 +27,12 @@ enum class ClipType {
   /// stage, which gives even harmonics where Soft and Hard give odd ones.
   Asymmetric,
 
-  /// Gain reduction rather than waveshaping. It turns the whole signal down
-  /// as it approaches the ceiling and lets it back up afterwards.
+  /// Gain reduction, which keeps the shape of the wave. It turns the whole
+  /// signal down as it approaches the ceiling and lets it back up afterwards.
   Limiter,
 
-  /// Past the threshold the wave turns back on itself instead of flattening,
-  /// which gives many more harmonics that move with the level.
+  /// Past the threshold the wave turns back on itself, which gives many more
+  /// harmonics that move with the level.
   Fold,
 
   /// A console's mix bus, measured from a real chain: transformer, bus
@@ -73,8 +73,8 @@ inline const char *clipTypeName(ClipType t) {
   case ClipType::Print:
     return "Print";
 
-  // Listed rather than left to a default, so adding one is a compiler error
-  // here until it has a name.
+  // Every enumerator is listed, so adding one is a compiler error here until it
+  // has a name.
   case ClipType::NumTypes:
     break;
   }
@@ -113,12 +113,12 @@ inline const char *clipTypeShortName(ClipType t) {
 /// are.
 ///
 /// The limiter's gain is shared between the two channels, so ducking one
-/// side does not pull the stereo image towards the other.
+/// side keeps the stereo image where it is.
 ///
 /// The whole stage is late by kLookaheadSeconds for every type, so that the
-/// latency a host sees does not depend on which type is chosen. The lookahead
-/// can be turned off, and then the stage has no latency at all. Switching does
-/// not allocate.
+/// latency a host sees is the same whichever type is chosen. The lookahead
+/// can be turned off, and then the stage's latency is zero. Switching is
+/// allocation-free.
 class OutputStage {
 public:
   /// How far ahead the limiter looks, and so how late everything leaving here
@@ -142,7 +142,8 @@ public:
   /// inside the ring however long the stage runs.
   int wedgeFront() const noexcept { return wedgeHead; }
 
-  /// Shapes both channels in place, and delays them whether or not it shapes.
+  /// Shapes both channels in place, and delays them whether it shapes them or
+  /// passes them through.
   ///
   /// @param type     which of the eight.
   /// @param shaping  false to pass the audio through at the same delay.
@@ -153,9 +154,9 @@ public:
                bool shaping, bool ahead) noexcept;
 
 private:
-  /// Takes the window away or gives it back, without allocating. The state is
-  /// cleared, since a delay line whose length has just changed would replay
-  /// samples at the wrong moment.
+  /// Takes the window away or gives it back, in memory already allocated. The
+  /// state is cleared, since a delay line whose length has just changed would
+  /// replay samples at the wrong moment.
   void applyLookahead(bool ahead) noexcept;
   /// The gain the limiter wants for the sample about to arrive, from the
   /// loudest sample in the window, against the type's ceiling.
@@ -184,17 +185,17 @@ private:
   int writeIndex = 0;
 
   /// A monotonic wedge over the window: values decreasing from the front, so
-  /// the front is the loudest sample still to be heard. A ring rather than a
-  /// deque so nothing allocates on the audio thread.
+  /// the front is the loudest sample still to be heard. A fixed-size ring, so
+  /// all its memory is allocated before the audio thread runs.
   std::vector<float> wedgeValue;
 
-  /// Counted rather than wrapped, so a sample's place in the window is one
-  /// comparison. 64 bits because 32 overflow in twelve hours at 48 kHz, and
-  /// long is 32 bits on Windows.
+  /// A running count, so a sample's place in the window is one comparison. 64
+  /// bits because 32 overflow in twelve hours at 48 kHz, and long is 32 bits on
+  /// Windows.
   std::vector<std::int64_t> wedgeIndex;
 
   /// Positions in the ring. Both are moved back by a lap whenever the front
-  /// completes one, so they never overflow.
+  /// completes one, so they stay bounded.
   int wedgeHead = 0, wedgeTail = 0;
   std::int64_t seen = 0;
 
@@ -210,9 +211,9 @@ private:
   float held = 1.0f;
   float release = 0.0f;
 
-  /// A limiter with no lookahead: the gain falls at once to what the sample
-  /// needs and recovers over 100 ms. The one between the console and the deck
-  /// in Print, where the outboard chain's limiter sits.
+  /// A limiter that acts on each sample as it arrives: the gain falls at once
+  /// to what the sample needs and recovers over 100 ms. The one between the
+  /// console and the deck in Print, where the outboard chain's limiter sits.
   struct InstantLimiter {
     float held = 1.0f, release = 0.0f;
 
@@ -241,7 +242,7 @@ private:
 
   /// Choosing one part way through starts it from rest and crossfades to it
   /// over this time while both run. A machine chosen from the start runs from
-  /// the start, so a render that never switches stays bit-exact.
+  /// the start, so a render that keeps one machine throughout stays bit-exact.
   static constexpr double kFadeSeconds = 0.030;
   Running running = Running::None, leaving = Running::None;
   bool started = false;

@@ -24,7 +24,7 @@ constexpr int kGrainSize = 128;
 } // namespace
 
 namespace {
-/// Counted rather than inferred, so a test can see the tile go.
+/// Counted, so a test can see the tile go.
 int grainBuilds = 0;
 } // namespace
 
@@ -61,8 +61,8 @@ GrainTile::GrainTile() {
 }
 
 juce::Image grainTile() {
-  // While any look and feel holds the tile, this costs a reference and not a
-  // rebuild.
+  // While any look and feel holds the tile, this costs a reference to the tile
+  // already built.
   const juce::SharedResourcePointer<GrainTile> held;
   return held->image;
 }
@@ -151,7 +151,7 @@ void paintChannelBackground(juce::Graphics &g, juce::Rectangle<int> bounds,
   paintGrain(g, bounds);
 
   // Lit edge on the left, shadowed on the right. After the grain, so the two
-  // one-pixel borders are not eaten by it.
+  // one-pixel borders sit on top of it.
   g.setColour(juce::Colours::white.withAlpha(0.05f));
   g.fillRect(r.getX(), r.getY(), 1.0f, r.getHeight());
 
@@ -225,9 +225,9 @@ void paintRecess(juce::Graphics &g, juce::Rectangle<float> opening,
                  float corner, float depth) {
   // The lit lip first, then the shadow over it: the opening moved up and to
   // the left by the depth, which leaves light along the bottom and the right.
-  // The shadow is the size of the opening, not the lip, so the lip comes out
-  // even on every side. It is clipped to the lip so it cannot land on bare
-  // panel at the top left corner.
+  // The shadow is the size of the opening, so the lip comes out even on every
+  // side. It is clipped to the lip so it stays off bare panel at the top left
+  // corner.
   const auto lip = opening.expanded(depth);
 
   g.setColour(juce::Colours::white.withAlpha(0.11f));
@@ -350,9 +350,9 @@ void LookAndFeel::drawRotarySlider(juce::Graphics &g, int x, int y, int width,
       bipolar ? rotaryStartAngle + 0.5f * (rotaryEndAngle - rotaryStartAngle)
               : rotaryStartAngle;
 
-  // A knob standing for something that does not exist yet, such as an unmade
-  // macro: ring unlit, no pointer, and the cap at rest, since the collar turns
-  // with the knob and would give a setting away.
+  // A knob standing for something yet to be made, such as a macro still to be
+  // created: ring unlit, pointer hidden, and the cap at rest, since the collar
+  // turns with the knob and would give a setting away.
   const bool blank =
       (bool)slider.getProperties().getWithDefault("blank", false);
 
@@ -361,9 +361,9 @@ void LookAndFeel::drawRotarySlider(juce::Graphics &g, int x, int y, int width,
           ? anchor
           : rotaryStartAngle + sliderPos * (rotaryEndAngle - rotaryStartAngle);
 
-  // A knob on an effect that is off or a channel nobody can hear keeps its
-  // position but its ring goes dark. The pointer keeps the plain text grey so
-  // it still says where the knob stands.
+  // A knob on an effect that is off or a silenced channel keeps its position
+  // but its ring goes dark. The pointer keeps the plain text grey so it still
+  // says where the knob stands.
   const bool live =
       !(bool)slider.getProperties().getWithDefault("unlit", false);
 
@@ -372,7 +372,7 @@ void LookAndFeel::drawRotarySlider(juce::Graphics &g, int x, int y, int width,
            : colours::textDim;
 
   // How much of a LINK drag this knob is about to take, or is taking. Zero for
-  // a knob the drag does not reach.
+  // a knob outside the drag's reach.
   const auto glow =
       (float)(double)slider.getProperties().getWithDefault("linkGlow", 0.0);
 
@@ -389,8 +389,8 @@ void LookAndFeel::drawRotarySlider(juce::Graphics &g, int x, int y, int width,
   }
 
   // ---- waiting for a controller ---------------------------------------------
-  // A drawn ring rather than a filled halo, so it can show at the same time as
-  // the LINK glow. See colours::learning.
+  // A drawn ring, so it can show at the same time as the LINK glow. See
+  // colours::learning.
   if ((bool)slider.getProperties().getWithDefault("learnArmed", false)) {
     g.setColour(colours::learning.withAlpha(0.9f * dim));
     g.drawEllipse(bounds.withSizeKeepingCentre(radius * 2.0f, radius * 2.0f),
@@ -418,7 +418,7 @@ void LookAndFeel::drawRotarySlider(juce::Graphics &g, int x, int y, int width,
                        (rotaryEndAngle - rotaryStartAngle)
              : angle;
 
-  // A knob with no ring, such as a plugin's big level knobs, is all cap and
+  // A ringless knob, such as a plugin's big level knobs, is all cap and
   // shows where it stands by its stripe alone.
   const bool ringless =
       (bool)slider.getProperties().getWithDefault("ringless", false);
@@ -428,10 +428,10 @@ void LookAndFeel::drawRotarySlider(juce::Graphics &g, int x, int y, int width,
   const auto lo = juce::jmin(anchor, ringAngle);
   const auto hi = juce::jmax(anchor, ringAngle);
 
-  // Lit and unlit ticks are the same segment, as a meter's lamps are. Unlit
-  // is the knob's own colour held down low, so an idle ring still says whose
-  // knob it is. It warms towards lit while LINK arms the knob. A blank knob
-  // has no colour of its own yet, so its ring is the plain dim grey a silent
+  // Lit and unlit ticks are the same segment, as a meter's lamps are. Unlit is
+  // the knob's own colour held down low, so an idle ring still says whose knob
+  // it is. It warms towards lit while LINK arms the knob. A blank knob is still
+  // waiting for a colour of its own, so its ring is the plain dim grey a silent
   // channel's is.
   const auto unlit =
       (blank ? colours::textDim : fill).withAlpha(0.1f + 0.3f * glow);
@@ -457,14 +457,14 @@ void LookAndFeel::drawRotarySlider(juce::Graphics &g, int x, int y, int width,
   // ---- the cap --------------------------------------------------------------
   // A flat dark face with a fluted collar round it and one wide stripe from
   // the middle out across the collar.
-  // With no ring the cap takes the room the ring had, less a margin for its
-  // shadow.
+  // On a ringless knob the cap takes the room the ring had, less a margin for
+  // its shadow.
   const auto bodyR = radius * (ringless ? 0.86f : 0.68f);
   const juce::Rectangle<float> body(centre.x - bodyR, centre.y - bodyR,
                                     bodyR * 2.0f, bodyR * 2.0f);
 
-  // Cast shadow, down and to the right, from a few overlapping ellipses
-  // rather than a blur, which would be too expensive on hundreds of controls.
+  // Cast shadow, down and to the right, from a few overlapping ellipses. A blur
+  // would be too expensive on hundreds of controls.
   const auto cast = body.translated(bodyR * 0.10f, bodyR * 0.18f);
   for (int i = 3; i >= 1; --i) {
     g.setColour(juce::Colours::black.withAlpha(0.09f * dim));
@@ -481,7 +481,7 @@ void LookAndFeel::drawRotarySlider(juce::Graphics &g, int x, int y, int width,
   constexpr float kNotchDepth = 0.28f;
 
   // The collar wall's tone, with only a slight turn across it, since it is a
-  // wall and not a bevel.
+  // wall.
   const auto wallLit = colours::panelAlt.brighter(0.368f);
   const auto wallShaded = colours::panelAlt.brighter(0.24f);
 
@@ -490,7 +490,7 @@ void LookAndFeel::drawRotarySlider(juce::Graphics &g, int x, int y, int width,
   constexpr int flutes = 8;
 
   // The notches are cut out of the collar, so what shows in them is the panel
-  // and the cap's shadow rather than a guessed dark tone.
+  // and the cap's shadow themselves.
   const auto pitch = juce::MathConstants<float>::twoPi / (float)flutes;
   const auto notchW = pitch * 0.32f;
   const auto notchR = rimOut - (rimOut - rimIn) * kNotchDepth;
@@ -520,7 +520,7 @@ void LookAndFeel::drawRotarySlider(juce::Graphics &g, int x, int y, int width,
 
   // A lit edge stroked along the collar's outline, notches and all, fading
   // towards the lower right. On a dark knob this is what shows the notches,
-  // so it fades to a little rather than to nothing.
+  // so it fades to a little and stays visible.
   g.setGradientFill(juce::ColourGradient(
       juce::Colours::white.withAlpha(0.136f * dim), centre.x - rimOut * 0.80f,
       centre.y - rimOut * 0.80f, juce::Colours::white.withAlpha(0.034f * dim),
@@ -538,7 +538,8 @@ void LookAndFeel::drawRotarySlider(juce::Graphics &g, int x, int y, int width,
       colours::panelAlt.darker(0.04f), centre.x, face.getBottom(), false));
   g.fillEllipse(face);
 
-  // Nothing is drawn between the cap and the collar, which are one piece.
+  // The cap and the collar are one piece, so the face sits straight against
+  // the collar.
 
   // ---- the stripe -----------------------------------------------------------
   // One wide mark from the middle of the face out across the collar, in the
@@ -652,7 +653,7 @@ void LookAndFeel::drawLinearSlider(juce::Graphics &g, int x, int y, int width,
           .withWidth(cellW);
     };
 
-    // Lit, and the same colour held low so an amount of nothing still shows
+    // Lit, and the same colour held low so an amount of zero still shows
     // which macro the row belongs to.
     const auto on = colour.withAlpha(0.92f * dim);
     const auto off = colour.withAlpha(0.13f * dim);
@@ -728,7 +729,7 @@ void LookAndFeel::drawLinearSlider(juce::Graphics &g, int x, int y, int width,
   }
 
   // The master fader: a meter under the whole control and a glass cap over it
-  // saying where the level is set. No groove and no ticks.
+  // saying where the level is set. Those two are all it draws.
   if (style == juce::Slider::LinearHorizontal && metered) {
     const auto bounds = juce::Rectangle<int>(x, y, width, height).toFloat();
     const auto dim = slider.isEnabled() ? 1.0f : 0.4f;
@@ -743,8 +744,8 @@ void LookAndFeel::drawLinearSlider(juce::Graphics &g, int x, int y, int width,
     paintGlassCap(g, cap, dim, juce::Colours::white.withAlpha(0.13f * dim),
                   true);
 
-    // Waiting for a controller. Around the cap only, so it does not enclose the
-    // meter.
+    // Waiting for a controller. Around the cap only, so the meter stays outside
+    // it.
     if ((bool)slider.getProperties().getWithDefault("learnArmed", false)) {
       g.setColour(colours::learning);
       g.drawRoundedRectangle(cap.expanded(1.5f), 2.5f, 1.6f);
@@ -770,13 +771,13 @@ void LookAndFeel::drawLinearSlider(juce::Graphics &g, int x, int y, int width,
 
   const auto bounds = juce::Rectangle<int>(x, y, width, height).toFloat();
 
-  // A fader on a channel nobody can hear is dimmed, the same as a knob.
+  // A fader on a silenced channel is dimmed, the same as a knob.
   const bool live =
       !(bool)slider.getProperties().getWithDefault("unlit", false);
   const auto dim = slider.isEnabled() && live ? 1.0f : 0.4f;
 
-  // When a meter sits behind the fader it owns the groove, so no track fill is
-  // drawn and the cap alone shows the setting.
+  // When a meter sits behind the fader it owns the groove, so the track fill is
+  // skipped and the cap alone shows the setting.
   const auto fillTop =
       juce::jlimit(bounds.getY(), bounds.getBottom(), sliderPos);
 
@@ -834,7 +835,8 @@ void LookAndFeel::drawLinearSlider(juce::Graphics &g, int x, int y, int width,
                                    : colours::textDim;
 
   // How far up the macro has taken this fader, as a fraction of the track.
-  // Negative when nothing is driving it, so no segment counts as lit.
+  // Negative when the fader is free of any macro, so every segment counts as
+  // unlit.
   const auto reached =
       driven ? (float)(double)slider.getProperties().getWithDefault(
                    "macroResult", -1.0)
@@ -845,8 +847,8 @@ void LookAndFeel::drawLinearSlider(juce::Graphics &g, int x, int y, int width,
   // the macro's result. Laid out with the meter's own arithmetic so the two
   // line up. Only drawn when a macro has the fader.
   if (driven && bounds.getWidth() >= 22.0f) {
-    // The slider's own rectangle, not the one this was handed, which JUCE
-    // insets by the thumb's radius. The meter uses the whole component.
+    // The slider's own rectangle. JUCE insets the one this was handed by the
+    // thumb's radius. The meter uses the whole component.
     const auto whole = slider.getLocalBounds().toFloat();
     const auto track = meterTrack(whole);
 
@@ -856,7 +858,7 @@ void LookAndFeel::drawLinearSlider(juce::Graphics &g, int x, int y, int width,
     // track and another against the edge of the strip.
     const auto lane = juce::jmax(1.5f, (track.getX() - whole.getX()) - 2.0f);
 
-    // None lit on a channel nobody can hear, the same as a knob's ring.
+    // All unlit on a silenced channel, the same as a knob's ring.
     const auto onNow =
         live ? juce::jlimit(0, count, juce::roundToInt(reached * (float)count))
              : 0;
@@ -920,16 +922,16 @@ void LookAndFeel::gangLamps(juce::Component &left, juce::Component &right) {
 
 juce::Rectangle<float> LookAndFeel::lampCapBounds(juce::Rectangle<float> bounds,
                                                   LampGang gang) {
-  // A whole number of pixels, so the cap's edges land on the grid and get no
-  // row of partial coverage round them.
+  // A whole number of pixels, so the cap's edges land on the grid and every
+  // pixel round them is fully in or fully out.
   const auto wall = (float)juce::jmax(
       2,
       juce::roundToInt(juce::jlimit(2.0f, 4.0f, bounds.getHeight() * 0.14f)));
 
   auto cap = snapToPixels(bounds.reduced(wall));
 
-  // Half a wall on the joined side, the neighbour giving the other half. Not
-  // snapped, so the two halves add up to one wall.
+  // Half a wall on the joined side, the neighbour giving the other half. Kept
+  // fractional, so the two halves add up to one wall.
   if (gang == LampGang::Left)
     cap.setRight(bounds.getRight() - wall * 0.5f);
   else if (gang == LampGang::Right)
@@ -986,7 +988,7 @@ juce::Rectangle<float> LookAndFeel::snapToPixels(juce::Rectangle<float> r) {
 }
 
 juce::Colour LookAndFeel::lampLegend() {
-  // Not quite black, which against a lit gold reads as a hole in the cap.
+  // A near black. Pure black against a lit gold reads as a hole in the cap.
   return juce::Colour(0xff161718);
 }
 
@@ -1005,8 +1007,8 @@ void LookAndFeel::drawLampCap(juce::Graphics &g, juce::Rectangle<float> bounds,
   if (gang == LampGang::Left) {
     well.setWidth(bounds.getWidth() * 2.0f);
   } else if (gang == LampGang::Right) {
-    // setX moves the rectangle rather than growing it, so the width has to
-    // follow or the far edge comes back with it.
+    // setX moves the whole rectangle, so the width has to follow or the far
+    // edge comes back with it.
     well.setX(bounds.getX() - bounds.getWidth());
     well.setWidth(bounds.getWidth() * 2.0f);
   }
@@ -1097,8 +1099,8 @@ void LookAndFeel::drawLampCap(juce::Graphics &g, juce::Rectangle<float> bounds,
 
   g.fillRoundedRectangle(cap, corner);
 
-  // The light falls off towards the ends as well. Horizontal rather than
-  // radial, since a round hotspot would be a disc on the wide caps.
+  // The light falls off towards the ends as well. Horizontal, since a round
+  // hotspot would be a disc on the wide caps.
   {
     const auto edge = juce::Colours::black.withAlpha(on ? 0.13f : 0.07f);
 
@@ -1139,8 +1141,7 @@ void LookAndFeel::drawButtonFace(juce::Graphics &g, juce::Button &button,
 
   auto bounds = button.getLocalBounds().toFloat().reduced(0.5f);
 
-  // The half pixel goes back on the joined side, where there is no stroked
-  // edge to land on the pixel.
+  // The half pixel goes back on the joined side, which is left unstroked.
   if (gang == LampGang::Left)
     bounds.setRight(bounds.getRight() + 0.5f);
   else if (gang == LampGang::Right)
@@ -1272,13 +1273,13 @@ void LookAndFeel::drawDocumentWindowTitleBar(juce::DocumentWindow &window,
   g.setColour(colours::outline);
   g.fillRect(0, h - 1, w, 1);
 
-  // The name, dimmed when the window is not active.
+  // The name, dimmed when the window is inactive.
   g.setFont(makeFont((float)h * 0.54f, true));
   g.setColour(window.isActiveWindow() ? colours::text : colours::textDim);
 
   // Centred on the whole window, then held inside the title space. The
-  // standalone's Options button is not counted in that space, so centring
-  // in it alone would sit left of the middle.
+  // standalone's Options button sits outside that space, so centring in it
+  // alone would sit left of the middle.
   const auto text = window.getName();
   const auto width = juce::jmin(
       titleSpaceW,

@@ -27,9 +27,9 @@ public:
                         float sliderPos, float minSliderPos, float maxSliderPos,
                         juce::Slider::SliderStyle, juce::Slider &) override;
 
-  /// The resize corner draws nothing. It is still there to drag, in the
-  /// window's bottom-right corner, without JUCE's diagonal lines over the
-  /// panel.
+  /// The resize corner is invisible. It is still there to drag, in the
+  /// window's bottom-right corner, and the panel shows where JUCE would draw
+  /// its diagonal lines.
   void drawCornerResizer(juce::Graphics &, int, int, bool, bool) override {}
 
   /// Where a cap sits in a block of two sharing one moulding.
@@ -59,12 +59,12 @@ public:
   /// if any, otherwise its lit text colour, otherwise the accent.
   static juce::Colour lampColourOf(const juce::Button &, juce::Colour fill);
 
-  /// A rectangle on whole pixels, so a filled shape gets no row of partial
-  /// coverage round its edge.
+  /// A rectangle on whole pixels, so every pixel round a filled shape's edge is
+  /// fully in or fully out.
   static juce::Rectangle<float> snapToPixels(juce::Rectangle<float>);
 
   /// What a word or an icon on a cap is drawn in: the same near-black, lit or
-  /// not.
+  /// unlit.
   static juce::Colour lampLegend();
 
   /// The legend ink on a cap, lightest over the middle of a lit cap and very
@@ -75,10 +75,10 @@ public:
   /// A square plastic cap standing in a moulded well, lit from behind when
   /// @p on.
   ///
-  /// The cap only sinks while @p down, which is a finger on it. Being on does
-  /// not sink it.
+  /// The cap only sinks while @p down, which is a finger on it. Being on leaves
+  /// it raised.
   ///
-  /// @param lamp  the colour behind the plastic, lit or not.
+  /// @param lamp  the colour behind the plastic, lit or unlit.
   static void drawLampCap(juce::Graphics &, juce::Rectangle<float> bounds,
                           juce::Colour lamp, bool on, bool highlighted,
                           bool down, LampGang gang);
@@ -100,8 +100,8 @@ public:
                     int buttonX, int buttonY, int buttonW, int buttonH,
                     juce::ComboBox &) override;
 
-  /// The standalone's title bar, drawn to match the panel. Not reached in a
-  /// host, which owns the window.
+  /// The standalone's title bar, drawn to match the panel. Reached only in the
+  /// standalone, since in a host the host owns the window.
   void drawDocumentWindowTitleBar(juce::DocumentWindow &, juce::Graphics &,
                                   int w, int h, int titleSpaceX,
                                   int titleSpaceW, const juce::Image *icon,
@@ -132,9 +132,9 @@ private:
   std::vector<Background> backgrounds;
 
   /// Keeps the grain tile alive while any editor is open, so it is released
-  /// on the message thread rather than at unload. A static here would
+  /// on the message thread when the last editor closes. A static here would
   /// deadlock against the loader lock on Windows. See GrainTile in Theme.h.
-  /// Never read.
+  /// Held for its lifetime alone.
   juce::SharedResourcePointer<GrainTile> grainHolder;
 };
 
@@ -199,7 +199,7 @@ void paintRecess(juce::Graphics &, juce::Rectangle<float> opening, float corner,
 void strokeGlowing(juce::Graphics &, const juce::Path &, juce::Colour,
                    float thickness);
 
-/// The Dehli Musikk logo. Returns null if the drawing cannot be parsed.
+/// The Dehli Musikk logo. Returns null if parsing the drawing fails.
 std::unique_ptr<juce::Drawable> logoMakersMark();
 
 } // namespace dm::ui

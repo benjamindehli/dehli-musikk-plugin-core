@@ -54,8 +54,8 @@ float shapeAsymmetric(float x) noexcept {
 }
 
 float shapeFold(float x) noexcept {
-  // A triangle fold, done in closed form rather than by looping, so a sample
-  // of a hundred costs the same as one of a half.
+  // A triangle fold, done in closed form, so a sample of a hundred costs the
+  // same as one of a half.
   const float wrapped =
       std::fmod(x + 1.0f, 4.0f) + (x + 1.0f < 0.0f ? 4.0f : 0.0f);
 
@@ -70,18 +70,18 @@ void OutputStage::prepare(double sampleRate) {
   fullWindow = std::max(1, fullDelay / 2);
   fullBox = std::max(1, fullDelay / 2);
 
-  // Sized for the window whether or not it is wanted, so that turning it on
-  // later allocates nothing on the audio thread. The active lengths follow in
-  // applyLookahead.
+  // Sized for the full window whether it is on or off, so the audio thread can
+  // turn it on later with memory already allocated here. The active lengths
+  // follow in applyLookahead.
   delay = fullDelay;
   window = fullWindow;
   box = fullBox;
   boxScale = 1.0 / (double)box;
   looking = true;
 
-  // A hundred milliseconds to let back up, slow enough not to pump on every
-  // note. There is no attack coefficient: the lookahead and the two box
-  // filters set how fast it pulls down.
+  // A hundred milliseconds to let back up, slow enough that the gain stays
+  // steady from note to note. The lookahead and the two box filters set how
+  // fast it pulls down, in place of an attack coefficient.
   release = (float)std::exp(-1.0 / (0.100 * rate));
 
   lineLeft.assign((size_t)std::max(1, fullDelay), 0.0f);
@@ -131,7 +131,7 @@ void OutputStage::reset() noexcept {
   seen = 0;
 
   // Primed at unity, so the first sample after a reset leaves at the level it
-  // arrived at instead of fading in from silence.
+  // arrived at.
   std::fill(boxOne.begin(), boxOne.end(), 1.0f);
   std::fill(boxTwo.begin(), boxTwo.end(), 1.0f);
   boxOneAt = boxTwoAt = 0;
@@ -143,7 +143,7 @@ void OutputStage::reset() noexcept {
   printCassette.reset();
   printLimiter.held = 1.0f;
 
-  // Whatever is chosen next starts from here, with nothing to fade from.
+  // Whatever is chosen next starts from here, with the fade already complete.
   started = false;
   leaving = Running::None;
   fadeAt = fadeLength;
@@ -180,8 +180,8 @@ float OutputStage::delayed(std::vector<float> &line, float in) noexcept {
 }
 
 float OutputStage::gainFor(float peak, float ceiling) noexcept {
-  // Drop everything the newcomer is at least as loud as: none of it can be
-  // the maximum of any window this one is in.
+  // Drop everything the newcomer is at least as loud as: any window holding
+  // one of those also holds the newcomer, which is as loud.
   const auto capacity = (int)wedgeValue.size();
 
   while (wedgeTail > wedgeHead &&
@@ -220,8 +220,8 @@ float OutputStage::gainFor(float peak, float ceiling) noexcept {
   boxOne[(size_t)boxOneAt] = held;
   boxOneAt = (boxOneAt + 1) % box;
 
-  // Scaled by the reciprocal worked out in applyLookahead rather than
-  // divided on every sample.
+  // Scaled by the reciprocal worked out once in applyLookahead, so each sample
+  // costs a multiply.
   const float once = (float)(boxOneSum * boxScale);
 
   boxTwoSum += once - boxTwo[(size_t)boxTwoAt];
@@ -236,11 +236,12 @@ void OutputStage::process(float *left, float *right, int numSamples,
   if (left == nullptr || right == nullptr || numSamples <= 0)
     return;
 
-  // Once per block. It does nothing unless the setting changed.
+  // Once per block. It only acts when the setting has changed.
   applyLookahead(ahead);
 
-  // Nothing is allocated from here on, so a stage that was never prepared, or
-  // a rate where two milliseconds is under a sample, runs without its delay.
+  // From here on only memory already allocated is used, so a stage still
+  // waiting for prepare, or a rate where two milliseconds is under a sample,
+  // runs with zero delay.
   const bool delaying = delay > 0 && !lineLeft.empty();
 
   auto *shape = type == ClipType::Hard         ? shapeHard

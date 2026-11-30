@@ -17,8 +17,8 @@ double db(double x) noexcept { return std::pow(10.0, x / 20.0); }
 double Cassette::Follower::run(double x, double attackCoef, double fastCoef,
                                double slowCoef) noexcept {
   // The average of the rectified signal, scaled by pi / 2 so a sine reads its
-  // amplitude. Not a peak follower, since riding the hiss's peaks would let
-  // much of the hiss back in.
+  // amplitude. Riding the hiss's peaks, as a peak follower does, would let much
+  // of the hiss back in.
   const double level = 1.5707963267948966 * std::abs(x);
 
   fast = level + (level > fast ? attackCoef : fastCoef) * (fast - level);
@@ -45,8 +45,8 @@ void Cassette::prepare(double rate) {
   maxDepth = db(kDolbyMaxDb) - 1.0;
 
   // The depth falls as maxDepth / (1 + (level / threshold)^(20 / spread)),
-  // so the level is scaled once and raised to a power, rather than taken to
-  // decibels and back on every sample.
+  // so each level is scaled once and raised to a power, with the decibels
+  // converted here, once, for every sample to share.
   thresholdScale = 1.0 / db(kDolbyThresholdDb);
   spreadPower = 20.0 / kDolbySpreadDb;
 
@@ -128,10 +128,9 @@ void Cassette::prepare(double rate) {
   // Pulls the delay back to its centre, slower than any band of the speed.
   leak = 1.0 - std::exp(-2.0 * kPi * 0.05 / sr);
 
-  // The antiderivative of what the limit takes away, by the trapezium rule
-  // from zero. Tabulating only what is taken away, rather than the whole
-  // curve, keeps the table's error near nothing for a quiet signal. Even, so
-  // only the positive half is kept.
+  // The antiderivative of what the limit takes away, by the trapezium rule from
+  // zero. Tabulating only what is taken away keeps the table's error near zero
+  // for a quiet signal. Even, so only the positive half is kept.
   clipTable.assign((size_t)kClipTableSize + 1, 0.0);
   clipStep = kClipTableSpan * kClipLimit / kClipTableSize;
 
@@ -155,8 +154,8 @@ void Cassette::prepare(double rate) {
 }
 
 void Cassette::reset() noexcept {
-  // Seeded here rather than in prepare, so the hiss and the flutter start the
-  // same way after every reset and two renders of the same thing match.
+  // Seeded here in reset, so the hiss and the flutter start the same way after
+  // every reset and two renders of the same thing match.
   std::uint32_t seed = 0x9e3779b9u;
 
   for (auto &c : channels) {
@@ -227,7 +226,7 @@ double Cassette::lostIntegral(double u) const noexcept {
 
   // Past the table the curve has all but reached its limit, so what it takes
   // away is the rest of the straight line above it. Written as "not inside"
-  // so a NaN takes this branch instead of becoming an index.
+  // so a NaN takes this branch, away from the table lookup.
   if (!(at < kClipTableSize)) {
     const double end = kClipTableSpan * cassette::kClipLimit;
     return clipTable.back() + cassette::kClipLimit * (a - end) -

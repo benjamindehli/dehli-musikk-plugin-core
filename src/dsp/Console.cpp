@@ -9,7 +9,7 @@ namespace {
 using filters::kPi;
 using filters::warped;
 
-/// The gain the compressor takes off, in dB, for a level in dB: nothing below
+/// The gain the compressor takes off, in dB, for a level in dB: zero below
 /// the knee, the ratio above it, and a quadratic across it.
 double staticReduction(double levelDb) noexcept {
   using namespace console;
@@ -98,7 +98,8 @@ double Console::transformer(Channel &c, double x) const noexcept {
   c.flux += fluxCoef * (x - c.flux);
 
   // What the core can carry of the lows, and the rest lost. The flux is slow
-  // enough that the knee's harmonics stay low, so it needs no averaging.
+  // enough that the knee's harmonics stay low, so a plain reading of the curve
+  // is enough.
   const double p = c.flux;
   const double carried =
       p / std::pow(1.0 + std::pow(std::abs(p / kFluxLimit), kFluxKnee),
@@ -113,7 +114,7 @@ double Console::tape(Channel &c, double x) const noexcept {
   const double q = c.tapeLow.run(x);
 
   // The part past the limit, averaged over the step from the last sample by
-  // its antiderivative, so the hard corner does not alias.
+  // its antiderivative, so the hard corner stays alias-free.
   const auto past = [this](double v) {
     const double a = std::abs(v) - tapeLimit;
     return a > 0.0 ? std::copysign(a, v) : 0.0;

@@ -5,9 +5,9 @@ project(dehli_musikk_plugin_core VERSION 0.1.0 LANGUAGES CXX)
 # ------------------------------------------------------------------------------
 # JUCE, for the GUI module's test only
 #
-# A plugin brings its own JUCE, and the library adds none of its own when it is
-# part of one. Built on its own, the library needs JUCE only to test the GUI
-# module, which is off unless asked for. JUCE 9.0.6 is fetched as the archive
+# A plugin brings its own JUCE, and the library uses that one when it is part
+# of a plugin. Built on its own, the library needs JUCE only to test the GUI
+# module, which is off by default. JUCE 9.0.6 is fetched as the archive
 # of a commit and checked against its hash. Point -DJUCE_PATH at a checkout to
 # skip the download.
 # ------------------------------------------------------------------------------
@@ -37,14 +37,13 @@ endif()
 # ------------------------------------------------------------------------------
 # The library
 #
-# Plain C++17 with no dependencies, so it builds anywhere and every plugin that
-# uses it compiles the same code. Position independent, since a plugin is a
-# shared library and links this into itself.
+# Plain C++17 that needs only the standard library, so it builds anywhere and
+# every plugin that uses it compiles the same code. Position independent, since
+# a plugin is a shared library and links this into itself.
 #
-# Standard C++17 rather than the GNU dialect. With the dialect, gcc may fuse a
-# multiply and an add into one instruction where the processor has one, which
-# rounds differently, so the same input could give different samples on
-# different machines.
+# Standard C++17. With the GNU dialect, gcc may fuse a multiply and an add into
+# one instruction where the processor has one, which rounds differently, so the
+# same input could give different samples on different machines.
 #
 # Symbols hidden, as JUCE hides a plugin's own. Two plugins can be loaded into
 # one host with different versions of this library, and on Linux and macOS a
@@ -69,10 +68,10 @@ set_target_properties(dm_plugin_core PROPERTIES
 # Warnings
 #
 # The library's own code is held to the same warnings wherever it is built, so
-# a plugin that uses it never meets a warning the library's CI did not. They
-# are errors when this is the top-level project, and only warnings when a
-# plugin builds it, so a new compiler's new warning cannot stop a plugin
-# building.
+# the library's CI has already met any warning a plugin meets in it. They are
+# errors when this is the top-level project, and only warnings when a plugin
+# builds it, so a plugin keeps building when a new compiler brings a new
+# warning.
 # ------------------------------------------------------------------------------
 option(DM_PLUGIN_CORE_WARNINGS_AS_ERRORS
        "Treat warnings in the library and its tests as errors" ${PROJECT_IS_TOP_LEVEL})
@@ -88,8 +87,8 @@ function(dm_plugin_core_set_warnings target)
             -Wzero-as-null-pointer-constant -Wmissing-field-initializers)
     endif()
 
-    # A function defined with no declaration before it, which almost always
-    # belongs in an anonymous namespace.
+    # A function whose definition is also its first declaration, which almost
+    # always belongs in an anonymous namespace.
     if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
         target_compile_options(${target} PRIVATE -Wmissing-declarations)
     elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -123,7 +122,7 @@ endif()
 # Tests
 #
 # Only when this is the top-level project, so a plugin that uses the library
-# does not build its tests.
+# builds the library alone.
 # ------------------------------------------------------------------------------
 option(DM_PLUGIN_CORE_SANITIZE "Build with the address and undefined behaviour sanitizers" OFF)
 

@@ -1,6 +1,6 @@
-// The GUI module, painted with no window and no display: every control draws
-// something, the paint cache keeps two looks, and the grain is released with
-// the last look and feel.
+// The GUI module, painted off screen into images in memory: every control
+// draws something, the paint cache keeps two looks, and the grain is released
+// with the last look and feel.
 
 #include <cmath>
 #include <cstdio>
@@ -26,8 +26,8 @@ void check(bool ok, const std::string &what) {
 
 void section(const char *name) { std::printf("%s\n", name); }
 
-/// How many pixels a component paints that are not fully transparent, drawn
-/// into an image of its own size.
+/// How many pixels a component paints with an alpha above zero, drawn into an
+/// image of its own size.
 int paintedPixels(juce::Component &c) {
   juce::Image image(juce::Image::ARGB, c.getWidth(), c.getHeight(), true);
   {
@@ -179,7 +179,7 @@ void testLooksAPluginCanChange() {
   display.setLookAndFeel(nullptr);
 
   // A full knob in green, looked at just inside its edge where the ring
-  // starts. Lit green with the ring, not green without it.
+  // starts. Lit green with the ring, and low in green on a ringless knob.
   const auto ringAt = [&](bool ringless) {
     dm::ui::Slider knob;
     knob.setLookAndFeel(&lnf);
@@ -220,7 +220,7 @@ void testLooksAPluginCanChange() {
   check(meter.barBounds() == juce::Rectangle<int>(4, 0, 16, 160),
         "standing, its scale runs down the left");
 
-  // Half of full scale lights most of the way up, not to the top.
+  // Half of full scale lights most of the way up, short of the top.
   for (int i = 0; i < 4; ++i)
     meter.push(0.5f, 0.5f);
 

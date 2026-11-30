@@ -12,7 +12,7 @@ namespace dm {
 /// A four-track cassette recorder, measured: Dolby B, a normal tape at
 /// 9.5 cm/s, recorded onto and played back.
 ///
-/// Fitted from passes with and without Dolby. The README says how. Levels are
+/// Fitted from passes with Dolby on and off. The README says how. Levels are
 /// in full-scale units (one is full scale), and the whole is held at unity for
 /// a quiet 1 kHz tone.
 namespace cassette {
@@ -55,7 +55,7 @@ inline constexpr double kPreHighHz = 20000.0;
 inline constexpr double kClipLimit = 1.196;
 inline constexpr double kClipKnee = 4.15;
 
-/// The tape's linear response, from the sweeps without Dolby: a head bump of
+/// The tape's linear response, from the sweeps with Dolby off: a head bump of
 /// kBumpDb at kBumpHz, and a first and a second order low pass for the top.
 inline constexpr double kBumpHz = 35.7;
 inline constexpr double kBumpDb = 1.95;
@@ -64,7 +64,7 @@ inline constexpr double kTopHz = 10010.0;
 inline constexpr double kGapHz = 13624.0;
 inline constexpr double kGapQ = 0.97;
 
-/// The tape's hiss without Dolby, as handed to the decoder: white at
+/// The tape's hiss with Dolby off, as handed to the decoder: white at
 /// kHissDbPerHz per channel (dB per hertz against a full-scale sine), rising
 /// below 400 Hz as one shelf from kHissLowHz to kHissShelfHz. Uncorrelated
 /// between the channels.
@@ -73,7 +73,7 @@ inline constexpr double kHissLowHz = 148.0;
 inline constexpr double kHissShelfHz = 600.0;
 
 /// The hiss follows the signal: at its measured level once the signal reaches
-/// kHissOpenDb, less below, none with nothing playing, letting go over
+/// kHissOpenDb, less below, zero for a silent signal, letting go over
 /// kHissRelease.
 inline constexpr double kHissOpenDb = -40.0;
 inline constexpr double kHissAttack = 0.005;
@@ -120,12 +120,12 @@ inline constexpr double kWobbleDb = 0.25;
 /// The recorder, run on both channels in place, ahead of the output stage's
 /// limiter.
 ///
-/// The flutter delay of about a millisecond is part of the sound and is not
-/// reported as latency.
+/// The flutter delay of about a millisecond is part of the sound, kept apart
+/// from the reported latency.
 class Cassette {
 public:
   /// Works out the coefficients and allocates the delay line and the clip
-  /// table. Not for the audio thread.
+  /// table. Call it from outside the audio thread.
   void prepare(double sampleRate);
   /// Clears the filters, the delay line and the transport.
   void reset() noexcept;
@@ -183,7 +183,7 @@ private:
   double shelfDepth(double level) const noexcept;
 
   /// The tape's limit, averaged over the step from the last sample through
-  /// its antiderivative, so it does not alias.
+  /// its antiderivative, so it is alias-free.
   double clip(Channel &, double u) const noexcept;
   double clipCurve(double u) const noexcept;
 
@@ -209,7 +209,7 @@ private:
   double maxDepth = 0.0;
 
   /// The antiderivative of what the limit takes away, tabulated over
-  /// kClipTableSpan limits, since the curve has none in closed form. Built
+  /// kClipTableSpan limits, since the curve's is only known numerically. Built
   /// once in prepare.
   static constexpr int kClipTableSize = 4096;
   static constexpr double kClipTableSpan = 32.0;

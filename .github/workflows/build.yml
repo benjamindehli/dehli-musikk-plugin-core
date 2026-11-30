@@ -6,7 +6,7 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Every job reads the repository and checks it. Nothing here writes anything.
+# Every job only reads the repository and checks it.
 permissions:
   contents: read
 
@@ -55,7 +55,7 @@ jobs:
 
     # The GUI module is compiled by the plugins that use it, so it is built
     # here with JUCE, as a plugin would build it, and its test paints every
-    # control with no window and no display.
+    # control off screen, into an image in memory.
     strategy:
       fail-fast: false
       matrix:
@@ -115,7 +115,7 @@ jobs:
 
     # The tests again, built with the address and undefined behaviour
     # sanitizers, which stop at a read past an array or a value the standard
-    # does not define, where a plain build would carry on with a plausible
+    # leaves undefined, where a plain build would carry on with a plausible
     # number.
     steps:
       - uses: actions/checkout@v7

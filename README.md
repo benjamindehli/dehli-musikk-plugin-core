@@ -4,12 +4,13 @@ The code the Dehli Musikk audio plugins share, so all of them use the same singl
 
 ## What is in it
 
-- **The output stage** (`include/dm/dsp/OutputStage.h`): eight ways to keep a mix within full scale, from a plain soft clipper to a lookahead limiter. Every one of them stays within full scale however hard it is driven.
+- **The output stage** (`include/dm/dsp/OutputStage.h`): nine ways to keep a mix within full scale, from a plain soft clipper to a lookahead limiter. Every one of them stays within full scale however hard it is driven.
 - **Console** (`Console.h`): a console's mix bus, measured from a real chain of a transformer, a bus compressor and a tape stage.
 - **Cassette** (`Cassette.h`): a four-track cassette recorder with Dolby B, measured from a real deck.
-- **Filters** (`Filters.h`): the first and second order sections and the antialiased curve step the two machines are built from.
+- **Preamp** (`Preamp.h`): one channel of a transistor PA mixer driven from its microphone input, measured from a real one.
+- **Filters** (`Filters.h`): the first and second order sections and the antialiased curve step the machines are built from.
 
-[docs/output-stage.md](docs/output-stage.md) describes each machine, how the two measured ones were measured and fitted, and why the limiter looks ahead.
+[docs/output-stage.md](docs/output-stage.md) describes each machine, how the measured ones were measured and fitted, and why the limiter looks ahead.
 
 The `dm_gui` JUCE module (`modules/dm_gui`), in `dm::ui`, has the look the plugins share:
 

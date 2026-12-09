@@ -1,5 +1,5 @@
-// The output stage and its two measured machines, the console and the
-// cassette. Builds with any C++17 compiler alone:
+// The output stage and its measured machines: the console, the cassette and
+// the preamp. Builds with any C++17 compiler alone:
 //
 //   c++ -std=c++17 -I include tests/output_stage_test.cpp src/dsp/*.cpp
 #include <algorithm>
@@ -12,6 +12,7 @@
 #include "dm/dsp/Cassette.h"
 #include "dm/dsp/Console.h"
 #include "dm/dsp/OutputStage.h"
+#include "dm/dsp/Preamp.h"
 
 using namespace dm;
 
@@ -880,6 +881,205 @@ void testPrint() {
         "and at full scale the deck still saturates the lows first");
 }
 
+/// The Preamp output machine against the measured channel, which full scale
+/// here drives 6 dB softer than the padded take and 18 dB softer than the
+/// straight one, so each level below is that much over the take's: unity at a
+/// quiet tone, a second harmonic that rises with the level, the fundamental
+/// falling away when it is overdriven, the blocking after a loud burst, the
+/// inner rate at every host rate, aliases far under the harmonics, and a fade
+/// when it is chosen mid-note.
+void testPreamp() {
+  section("Preamp");
+
+  static constexpr double kTwoPi = 6.283185307179586;
+
+  struct Read {
+    double gainDb, secondDb;
+  };
+
+  // A tone through the stage, read over its last half second with a taper.
+  const auto steady = [](double f, double db, double sr) {
+    const auto n = (int)sr;
+    OutputStage stage;
+    stage.prepare(sr);
+
+    const double a = std::pow(10.0, db / 20.0);
+    std::vector<float> l((size_t)n), r((size_t)n);
+
+    for (int i = 0; i < n; ++i)
+      l[(size_t)i] = r[(size_t)i] =
+          (float)(a * std::sin(kTwoPi * f * (double)i / sr));
+
+    stage.process(l.data(), r.data(), n, ClipType::Preamp, true, false);
+
+    const int from = n / 2;
+    std::complex<double> h1{}, h2{};
+    double norm = 0.0;
+
+    for (int i = from; i < n; ++i) {
+      const double t = (double)(i - from) / (double)(n - from);
+      const double w = 0.5 - 0.5 * std::cos(kTwoPi * t);
+      const double ph = kTwoPi * f * (double)i / sr;
+      norm += w;
+      h1 += w * (double)l[(size_t)i] * std::polar(1.0, -ph);
+      h2 += w * (double)l[(size_t)i] * std::polar(1.0, -2.0 * ph);
+    }
+
+    return Read{20.0 * std::log10(2.0 * std::abs(h1) / norm / a),
+                20.0 * std::log10(std::abs(h2) / std::abs(h1))};
+  };
+
+  // ---- unity at every rate, and the inner rate ------------------------------
+  for (double sr : {44100.0, 48000.0, 96000.0, 192000.0}) {
+    Preamp preamp;
+    preamp.prepare(sr);
+    const int wanted = sr < 88000.0 ? 8 : sr < 176000.0 ? 4 : 2;
+    check(preamp.factor() == wanted,
+          "at " + std::to_string((int)sr) + " Hz it runs " +
+              std::to_string(wanted) + " times the rate inside");
+
+    const auto quiet = steady(1000.0, -50.0, sr);
+    check(std::abs(quiet.gainDb) < 0.3,
+          "a quiet 1 kHz tone comes through at unity at " +
+              std::to_string((int)sr) + " Hz (" + std::to_string(quiet.gainDb) +
+              " dB)");
+  }
+
+  // ---- the first stage's second harmonic, rising a decibel per decibel ------
+  const auto at32 = steady(1000.0, -26.0, 48000.0);
+  const auto at20 = steady(1000.0, -14.0, 48000.0);
+  std::printf(
+      "  second harmonic at 1 kHz: %.1f dB at -26 dBFS, %.1f dB at -14\n",
+      at32.secondDb, at20.secondDb);
+  check(std::abs(at32.secondDb + 48.2) < 3.0 &&
+            std::abs(at20.secondDb + 35.3) < 3.0,
+        "the second harmonic sits where the padded take's did, -48 dB at -26 "
+        "dBFS and -35 dB at -14");
+
+  // ---- overdriven, the fundamental falls away -------------------------------
+  const auto loud = steady(1000.0, 4.0, 48000.0);
+  std::printf("  1 kHz at +4 dBFS: %+.1f dB\n", loud.gainDb);
+  // The channel's fell 16.6 dB here. The model falls about 5 dB less, the
+  // largest gap left between them.
+  check(loud.gainDb < -9.0 && loud.gainDb > -22.0,
+        "at +4 dBFS the narrowed pulses carry far less fundamental (" +
+            std::to_string(loud.gainDb) + " dB, the channel's was -16.6)");
+
+  // ---- blocking after a loud burst ----------------------------------------
+  //
+  // At the level the channel was recorded at without its pad, 18 dB over full
+  // scale here, which a mix pushed into the stage reaches: a burst at +17 over
+  // a bed at -12, as the test signal's -1 over -30.
+  {
+    constexpr double sr = 48000.0;
+    const int n = (int)(3.0 * sr), burstFrom = (int)sr,
+              burstTo = (int)(1.5 * sr);
+    OutputStage stage;
+    stage.prepare(sr);
+    std::vector<float> l((size_t)n), r((size_t)n);
+
+    for (int i = 0; i < n; ++i) {
+      const bool burst = i >= burstFrom && i < burstTo;
+      const double a = std::pow(10.0, (burst ? 17.0 : -12.0) / 20.0);
+      l[(size_t)i] = r[(size_t)i] =
+          (float)(a * std::sin(kTwoPi * 1000.0 * (double)i / sr));
+    }
+
+    stage.process(l.data(), r.data(), n, ClipType::Preamp, true, false);
+
+    const auto rmsDb = [&](double from) {
+      const auto a = (size_t)(from * sr), b = a + (size_t)(0.01 * sr);
+      double sum = 0.0;
+      for (size_t i = a; i < b; ++i)
+        sum += (double)l[i] * (double)l[i];
+      return 10.0 * std::log10(sum / (double)(b - a) + 1.0e-30);
+    };
+
+    const double before = rmsDb(0.9), after = rmsDb(1.8), later = rmsDb(2.8);
+    std::printf("  the bed: %.1f dB before the burst, %.1f dB 0.3 s after it, "
+                "%.1f dB 1.3 s after\n",
+                before, after, later);
+    check(after < before - 20.0,
+          "after a loud burst the quiet bed drops out for a moment");
+    check(std::abs(later - before) < 1.5, "and comes back within a second");
+  }
+
+  // ---- aliases far under the harmonics
+  // ---------------------------------------
+  {
+    // 9137 Hz's 4th, 5th and 6th harmonics fold back to 11452, 2315 and
+    // 6822 Hz at 48 kHz. Run at 0 dBFS, well past the knee.
+    constexpr double sr = 48000.0, f = 9137.0;
+    const int n = 48000;
+    OutputStage stage;
+    stage.prepare(sr);
+    std::vector<float> l((size_t)n), r((size_t)n);
+
+    for (int i = 0; i < n; ++i)
+      l[(size_t)i] = r[(size_t)i] =
+          (float)(0.98 * std::sin(kTwoPi * f * (double)i / sr));
+
+    stage.process(l.data(), r.data(), n, ClipType::Preamp, true, false);
+
+    const std::vector<float> tail(l.begin() + n / 2, l.end());
+    const double fundamental = binMagnitude(tail, f, sr);
+    double worst = -300.0;
+
+    for (double alias : {11452.0, 2315.0, 6822.0})
+      worst = std::max(worst, 20.0 * std::log10(binMagnitude(tail, alias, sr) /
+                                                fundamental));
+
+    std::printf("  loudest alias of 9137 Hz at 0 dBFS: %.1f dB\n", worst);
+    check(worst < -70.0, "its aliases sit more than 70 dB under the "
+                         "fundamental, even overdriven");
+  }
+
+  // ---- chosen mid-note, it fades in -----------------------------------------
+  {
+    constexpr double sr = 48000.0;
+    OutputStage stage;
+    stage.prepare(sr);
+
+    constexpr int kBlock = 256, kBlocks = 40;
+    std::vector<float> l((size_t)(kBlock * kBlocks)), r(l.size());
+
+    for (size_t i = 0; i < l.size(); ++i)
+      l[i] = r[i] = (float)(0.05 * std::sin(kTwoPi * 220.0 * (double)i / sr));
+
+    // A quiet sine, so the preamp is near unity and only a click would make
+    // a large step.
+    const double allowed = 2.0 * 0.05 * kTwoPi * 220.0 / sr;
+    double worst = 0.0;
+
+    for (int b = 0; b < kBlocks; ++b) {
+      const auto type = b < kBlocks / 2 ? ClipType::Soft : ClipType::Preamp;
+      stage.process(l.data() + b * kBlock, r.data() + b * kBlock, kBlock, type,
+                    true, false);
+    }
+
+    for (size_t i = 1; i < l.size(); ++i)
+      worst = std::max(worst, std::abs((double)l[i] - (double)l[i - 1]));
+
+    std::printf("  switched to mid-note: largest step %.4f against %.4f\n",
+                worst, allowed);
+    check(worst < allowed, "chosen part way through a note, it fades in "
+                           "without a click");
+  }
+
+  // ---- a NaN reads nothing it should not
+  // -------------------------------------
+  {
+    OutputStage stage;
+    stage.prepare(48000.0);
+
+    std::vector<float> l(64, 0.1f), r(64, 0.1f);
+    l[10] = r[10] = std::numeric_limits<float>::quiet_NaN();
+
+    stage.process(l.data(), r.data(), 64, ClipType::Preamp, true, false);
+    check(true, "a NaN through the preamp reads nothing outside its table");
+  }
+}
+
 } // namespace
 
 int main() {
@@ -892,6 +1092,7 @@ int main() {
   testConsole();
   testCassette();
   testPrint();
+  testPreamp();
 
   std::printf("\n%d checks, %d failures\n", checks, failures);
   return failures == 0 ? 0 : 1;

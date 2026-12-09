@@ -7,12 +7,13 @@
 
 #include "dm/dsp/Cassette.h"
 #include "dm/dsp/Console.h"
+#include "dm/dsp/Preamp.h"
 
 namespace dm {
 
 /// What a mix runs into on its way out.
 ///
-/// Eight types, each bounded by one, so the stage is also a safety clipper.
+/// Nine types, each bounded by one, so the stage is also a safety clipper.
 /// Whatever sets the level in front of it decides how hard it is driven.
 enum class ClipType {
   /// Linear to seven tenths, then a tanh knee. Symmetric, odd harmonics. The
@@ -51,6 +52,12 @@ enum class ClipType {
   /// tone.
   Print,
 
+  /// A PA mixer's microphone channel, measured from a real one, into the
+  /// limiter with its ceiling at -0.1 dBFS. It clips one half of the wave
+  /// first and hard, narrows loud waves into pulses, and blocks for a moment
+  /// after a loud burst. Unity for a quiet 1 kHz tone. See Preamp.
+  Preamp,
+
   NumTypes
 };
 
@@ -72,6 +79,8 @@ inline const char *clipTypeName(ClipType t) {
     return "Cassette";
   case ClipType::Print:
     return "Print";
+  case ClipType::Preamp:
+    return "Preamp";
 
   // Every enumerator is listed, so adding one is a compiler error here until it
   // has a name.
@@ -84,7 +93,7 @@ inline const char *clipTypeName(ClipType t) {
 
 /// What the bar's button says. Some names are shortened to fit the 62 px
 /// button and to read as one set: SOFT, HARD, ASYM, LIMIT, FOLD, CNSL, CASS,
-/// PRNT.
+/// PRNT, PRE.
 /// The menu, the host and the documentation use the full names.
 inline const char *clipTypeShortName(ClipType t) {
   switch (t) {
@@ -98,6 +107,8 @@ inline const char *clipTypeShortName(ClipType t) {
     return "Cass";
   case ClipType::Print:
     return "Prnt";
+  case ClipType::Preamp:
+    return "Pre";
 
   case ClipType::Soft:
   case ClipType::Hard:
@@ -109,8 +120,8 @@ inline const char *clipTypeShortName(ClipType t) {
   return clipTypeName(t);
 }
 
-/// The output stage. Stateful because the limiter, Console and Cassette
-/// are.
+/// The output stage. Stateful because the limiter, Console, Cassette and
+/// Preamp are.
 ///
 /// The limiter's gain is shared between the two channels, so ducking one
 /// side keeps the stereo image where it is.
@@ -145,7 +156,7 @@ public:
   /// Shapes both channels in place, and delays them whether it shapes them or
   /// passes them through.
   ///
-  /// @param type     which of the eight.
+  /// @param type     which of the nine.
   /// @param shaping  false to pass the audio through at the same delay.
   /// @param ahead    false to give up the window and the delay with it. The
   ///                 processor reports the matching latency from the message
@@ -228,6 +239,7 @@ private:
   Console printConsole;
   Cassette printCassette;
   InstantLimiter printLimiter;
+  Preamp preamp;
 
   /// How much lower Print's tape hiss sits than the deck's on its own. Run
   /// through the outboard chain first, the music goes onto the tape at a
@@ -235,7 +247,7 @@ private:
   static constexpr double kPrintHissDb = -6.0;
 
   /// Which of them is running, if any.
-  enum class Running { None, Console, Cassette, Print };
+  enum class Running { None, Console, Cassette, Print, Preamp };
 
   /// Runs one of them on a sample, or passes it through for None.
   void run(Running which, float &left, float &right) noexcept;

@@ -135,6 +135,24 @@ inline void highPass(Biquad &s, double hz, double q,
   s.a2 = (1.0 - alpha) / a0;
 }
 
+/// A low or high shelf of slope one, as the cookbook gives it: one on the far
+/// side of `hz`, gainDb on the near side.
+inline void shelf(Biquad &s, double hz, double gainDb, double sampleRate,
+                  bool high) noexcept {
+  const double w = 2.0 * kPi * std::min(hz, 0.45 * sampleRate) / sampleRate;
+  const double a = std::pow(10.0, gainDb / 40.0);
+  const double cosw = std::cos(w);
+  const double root = 2.0 * std::sqrt(a) * std::sin(w) / std::sqrt(2.0);
+  const double sign = high ? -1.0 : 1.0;
+  const double a0 = (a + 1.0) + sign * (a - 1.0) * cosw + root;
+
+  s.b0 = a * ((a + 1.0) - sign * (a - 1.0) * cosw + root) / a0;
+  s.b1 = sign * 2.0 * a * ((a - 1.0) - sign * (a + 1.0) * cosw) / a0;
+  s.b2 = a * ((a + 1.0) - sign * (a - 1.0) * cosw - root) / a0;
+  s.a1 = -sign * 2.0 * ((a - 1.0) + sign * (a + 1.0) * cosw) / a0;
+  s.a2 = ((a + 1.0) + sign * (a - 1.0) * cosw - root) / a0;
+}
+
 /// A band pass whose peak is one.
 ///
 /// @return its noise bandwidth in hertz, which is what sizes the white noise

@@ -101,6 +101,7 @@ void OutputStage::prepare(double sampleRate) {
   printCassette.prepare(rate);
   printCassette.setHissDb(kPrintHissDb);
   printLimiter.release = release;
+  preamp.prepare(rate);
   fadeLength = std::max(1, (int)(kFadeSeconds * rate + 0.5));
 
   reset();
@@ -142,6 +143,7 @@ void OutputStage::reset() noexcept {
   printConsole.reset();
   printCassette.reset();
   printLimiter.held = 1.0f;
+  preamp.reset();
 
   // Whatever is chosen next starts from here, with the fade already complete.
   started = false;
@@ -169,6 +171,8 @@ void OutputStage::run(Running which, float &left, float &right) noexcept {
     printConsole.process(left, right);
     printLimiter.process(left, right, kConsoleCeiling);
     printCassette.process(left, right);
+  } else if (which == Running::Preamp) {
+    preamp.process(left, right);
   }
 }
 
@@ -252,17 +256,21 @@ void OutputStage::process(float *left, float *right, int numSamples,
   const bool consoling = shaping && type == ClipType::Console;
   const bool taping = shaping && type == ClipType::Cassette;
   const bool printing = shaping && type == ClipType::Print;
+  const bool preamping = shaping && type == ClipType::Preamp;
 
-  // The recorder and the print end in the same limiter as the console.
-  const float ceiling =
-      consoling || taping || printing ? kConsoleCeiling : kLimitCeiling;
+  // The recorder, the print and the preamp end in the same limiter as the
+  // console.
+  const float ceiling = consoling || taping || printing || preamping
+                            ? kConsoleCeiling
+                            : kLimitCeiling;
 
   // Which machine with memory this block wants, and whether that is a change.
   // Once per block, as a host changes the type between blocks.
-  const auto wanted = consoling  ? Running::Console
-                      : taping   ? Running::Cassette
-                      : printing ? Running::Print
-                                 : Running::None;
+  const auto wanted = consoling   ? Running::Console
+                      : taping    ? Running::Cassette
+                      : printing  ? Running::Print
+                      : preamping ? Running::Preamp
+                                  : Running::None;
 
   if (!started) {
     running = wanted;
@@ -280,6 +288,8 @@ void OutputStage::process(float *left, float *right, int numSamples,
       printConsole.reset();
       printCassette.reset();
       printLimiter.held = 1.0f;
+    } else if (running == Running::Preamp) {
+      preamp.reset();
     }
   }
 
@@ -321,7 +331,8 @@ void OutputStage::process(float *left, float *right, int numSamples,
     }
 
     if (type == ClipType::Limiter || type == ClipType::Console ||
-        type == ClipType::Cassette || type == ClipType::Print) {
+        type == ClipType::Cassette || type == ClipType::Print ||
+        type == ClipType::Preamp) {
       // The backstop that keeps the stage bounded whatever arrives, such as a
       // rate so low that the window is a couple of samples.
       left[n] = shapeHard(outLeft * gain);

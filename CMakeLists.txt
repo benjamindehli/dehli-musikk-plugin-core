@@ -52,6 +52,7 @@ endif()
 add_library(dm_plugin_core STATIC
     src/dsp/Cassette.cpp
     src/dsp/Console.cpp
+    src/dsp/Preamp.cpp
     src/dsp/OutputStage.cpp)
 
 add_library(dm::plugin_core ALIAS dm_plugin_core)

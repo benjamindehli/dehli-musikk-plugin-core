@@ -7,7 +7,7 @@ project(dehli_musikk_plugin_core VERSION 0.1.0 LANGUAGES CXX)
 #
 # A plugin brings its own JUCE, and the library uses that one when it is part
 # of a plugin. Built on its own, the library needs JUCE only to test the GUI
-# module, which is off by default. JUCE 9.0.6 is fetched as the archive
+# module, which is off by default. JUCE 9.0.7 is fetched as the archive
 # of a commit and checked against its hash. Point -DJUCE_PATH at a checkout to
 # skip the download.
 # ------------------------------------------------------------------------------
@@ -28,8 +28,8 @@ if(PROJECT_IS_TOP_LEVEL AND DM_PLUGIN_CORE_GUI_TESTS)
 
         include(FetchContent)
         FetchContent_Declare(JUCE
-            URL      https://github.com/juce-framework/JUCE/archive/654bdbc7a9db0dae90849b44abe91f339e9f0768.tar.gz
-            URL_HASH SHA256=152ac7a137bf738454ee49309ae969d0ae3abdeef7ebf1fb0c479c1f9ccc39b9)
+            URL      https://github.com/juce-framework/JUCE/archive/ae9ad0d7bc5f7a96d11c69b23c1560132aadb99a.tar.gz
+            URL_HASH SHA256=3c9aff1431b167a504db8d1723a535eb6a8179058505eaa619f6043a715a3235)
         FetchContent_MakeAvailable(JUCE)
     endif()
 endif()

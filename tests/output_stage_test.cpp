@@ -11,6 +11,7 @@
 
 #include "dm/dsp/Cassette.h"
 #include "dm/dsp/Console.h"
+#include "dm/dsp/Curves.h"
 #include "dm/dsp/OutputStage.h"
 #include "dm/dsp/Preamp.h"
 
@@ -1080,6 +1081,288 @@ void testPreamp() {
   }
 }
 
+/// The alias-free curves: exact under the knee, the plain curves' shape over
+/// it, far fewer aliases, bounded, and back to exact after a loud passage.
+void testCurves() {
+  section("Alias-free curves");
+
+  constexpr double sr = 48000.0;
+  constexpr double kTwoPi = 6.283185307179586;
+  const ClipType curveTypes[] = {ClipType::Soft, ClipType::Hard,
+                                 ClipType::Asymmetric, ClipType::Fold};
+
+  // A sine through a stage, with the stage's latency rendered and dropped.
+  const auto render = [&](ClipType type, double drive, double freq, int n,
+                          bool alias, bool ahead, bool shaping = true) {
+    OutputStage stage;
+    stage.prepare(sr, alias);
+
+    // latency() follows the lookahead from the first block on, so before it
+    // the figure comes from the static.
+    const auto late = (size_t)OutputStage::latencySamples(sr, ahead, alias);
+    std::vector<float> l((size_t)n + late), r((size_t)n + late);
+
+    for (size_t i = 0; i < l.size(); ++i)
+      l[i] = r[i] = (float)(drive * std::sin(kTwoPi * freq * (double)i / sr));
+
+    stage.process(l.data(), r.data(), (int)l.size(), type, shaping, ahead);
+    l.erase(l.begin(), l.begin() + (long)late);
+    return l;
+  };
+
+  // ---- the latency ------------------------------------------------------
+  {
+    int wrong = 0;
+
+    for (double rate : {44100.0, 48000.0, 96000.0, 192000.0})
+      for (bool ahead : {false, true}) {
+        OutputStage stage;
+        stage.prepare(rate, true);
+        float l = 0.0f, r = 0.0f;
+        stage.process(&l, &r, 1, ClipType::Soft, true, ahead);
+
+        if (stage.latency() != OutputStage::latencySamples(rate, ahead, true) ||
+            stage.latency() !=
+                (ahead ? OutputStage::lookaheadSamples(rate) : 0) +
+                    Curves::kLatency)
+          ++wrong;
+      }
+
+    check(wrong == 0, "the latency is the lookahead plus Curves::kLatency, "
+                      "and the static figure matches it");
+    check(OutputStage::latencySamples(48000.0, true, false) ==
+              OutputStage::lookaheadSamples(48000.0),
+          "and without the curves it is the lookahead alone");
+  }
+
+  // ---- exact under the knee ---------------------------------------------
+  {
+    int moved = 0;
+    const double under[] = {0.69, 0.99, 0.49, 0.99};
+
+    for (int t = 0; t < 4; ++t)
+      for (bool ahead : {false, true}) {
+        // 220 Hz, slow enough that the samples between stay under the knee.
+        const auto out =
+            render(curveTypes[t], under[t], 220.0, 9600, true, ahead);
+
+        for (size_t i = 0; i < out.size(); ++i)
+          if (!same(out[i], (float)(under[t] * std::sin(kTwoPi * 220.0 *
+                                                        (double)i / sr)))) {
+            ++moved;
+            break;
+          }
+      }
+
+    const auto off =
+        render(ClipType::Fold, 3.0, 220.0, 4800, true, true, false);
+    for (size_t i = 0; i < off.size(); ++i)
+      if (!same(off[i],
+                (float)(3.0 * std::sin(kTwoPi * 220.0 * (double)i / sr)))) {
+        ++moved;
+        break;
+      }
+
+    check(moved == 0, "under the knee, and with shaping off, the output is "
+                      "the input bit for bit, only later");
+  }
+
+  // ---- the plain curves' shape over the knee ----------------------------
+  {
+    double worst = -300.0;
+
+    for (ClipType type : curveTypes) {
+      const auto plain = render(type, 2.0, 110.0, 9600, false, false);
+      const auto clean = render(type, 2.0, 110.0, 9600, true, false);
+      double err = 0.0, sig = 0.0;
+
+      for (size_t i = 4800; i < plain.size(); ++i) {
+        err += (double)(clean[i] - plain[i]) * (double)(clean[i] - plain[i]);
+        sig += (double)plain[i] * (double)plain[i];
+      }
+
+      worst = std::max(worst, 10.0 * std::log10(err / sig));
+    }
+
+    std::printf("  largest difference from the plain curve at 110 Hz: "
+                "%.1f dB\n",
+                worst);
+    check(worst < -25.0, "over the knee each curve follows the plain one, "
+                         "in time with it");
+  }
+
+  // ---- aliases ----------------------------------------------------------
+  {
+    // 9137 Hz twice past the knee. Its harmonics from the 3rd to the 12th
+    // fold back under Nyquist, none of them onto a harmonic.
+    constexpr double f = 9137.0;
+    constexpr int n = 48000;
+    double worstPlain = 0.0, worstClean = -300.0;
+
+    for (ClipType type : curveTypes) {
+      double results[2] = {-300.0, -300.0};
+
+      for (int a = 0; a < 2; ++a) {
+        const auto out = render(type, 2.0, f, n, a == 1, false);
+        const std::vector<float> tail(out.begin() + n / 2, out.end());
+        const double fundamental = binMagnitude(tail, f, sr);
+
+        for (int k = 2; k <= 12; ++k) {
+          double alias = std::fmod((double)k * f, sr);
+          if (alias > sr / 2.0)
+            alias = sr - alias;
+
+          // Harmonics under Nyquist are no aliases, and the 3rd's image at
+          // 20.6 kHz is in the half-band's transition, above the band
+          // checked here.
+          if ((double)k * f < sr / 2.0 || alias > 20000.0)
+            continue;
+
+          results[a] = std::max(
+              results[a],
+              20.0 * std::log10(binMagnitude(tail, alias, sr) / fundamental));
+        }
+      }
+
+      std::printf("  %-10s loudest alias under 20 kHz of 9137 Hz at +6 dB: "
+                  "plain %.1f dB, "
+                  "alias-free %.1f dB\n",
+                  clipTypeName(type), results[0], results[1]);
+      worstPlain = std::max(worstPlain, results[0]);
+      worstClean = std::max(worstClean, results[1]);
+    }
+
+    (void)worstPlain;
+    check(worstClean < -75.0, "every curve leaves its aliases under 20 kHz "
+                              "more than 75 dB under the fundamental");
+  }
+
+  // ---- bounded ----------------------------------------------------------
+  {
+    int unbounded = 0;
+
+    for (int i = 0; i < (int)ClipType::NumTypes; ++i)
+      for (double drive : {1.01, 2.0, 11.0, 400.0})
+        for (double freq : {220.0, 9137.0}) {
+          const auto out = render((ClipType)i, drive, freq, 4800, true, true);
+
+          for (float v : out)
+            if (!(std::abs(v) <= 1.0f) || !std::isfinite(v)) {
+              ++unbounded;
+              break;
+            }
+        }
+
+    // Switched block by block under a loud chord, so a curve's excess still in
+    // the filters meets a type that ends in the limiter, and the other way.
+    {
+      OutputStage stage;
+      stage.prepare(sr, true);
+      std::vector<float> l(256), r(256);
+
+      for (int block = 0; block < 400; ++block) {
+        for (size_t i = 0; i < l.size(); ++i) {
+          const double at = (double)(block * 256 + (int)i) / sr;
+          l[i] = r[i] = (float)(40.0 * (std::sin(kTwoPi * 220.0 * at) +
+                                        std::sin(kTwoPi * 3170.0 * at)));
+        }
+
+        const auto type = (ClipType)(block % (int)ClipType::NumTypes);
+        stage.process(l.data(), r.data(), 256, type, true, true);
+
+        for (float v : l)
+          if (!(std::abs(v) <= 1.0f) || !std::isfinite(v)) {
+            ++unbounded;
+            break;
+          }
+      }
+    }
+
+    check(unbounded == 0, "every type stays inside unity with the curves "
+                          "alias-free, chosen from the start or switched (" +
+                              std::to_string(unbounded) + " did not)");
+  }
+
+  // ---- exact again after a loud passage ---------------------------------
+  {
+    OutputStage stage;
+    stage.prepare(sr, true);
+    const int loud = 24000, quiet = 120000;
+    std::vector<float> l((size_t)(loud + quiet)), r;
+
+    for (int i = 0; i < loud + quiet; ++i)
+      l[(size_t)i] = (float)((i < loud ? 3.0 : 0.6) *
+                             std::sin(kTwoPi * 9137.0 * (double)i / sr));
+
+    // Slow enough to stay under the knee between samples.
+    for (int i = loud; i < loud + quiet; ++i)
+      l[(size_t)i] = (float)(0.6 * std::sin(kTwoPi * 220.0 * (double)i / sr));
+
+    const auto in = l;
+    r = l;
+    stage.process(l.data(), r.data(), (int)l.size(), ClipType::Soft, true,
+                  false);
+
+    int moved = 0;
+    for (int i = loud + 72000; i < loud + quiet; ++i)
+      if (!same(l[(size_t)i], in[(size_t)(i - Curves::kLatency)]))
+        ++moved;
+
+    check(moved == 0, "a second and a half after a loud passage the limiter is "
+                      "back at one and the curve exact again");
+  }
+
+  // ---- the excess and its average ---------------------------------------
+  {
+    // The plain curves, written out again here: a tanh knee above a
+    // threshold, the clamp, and the triangle fold.
+    const auto knee = [](double v, double threshold) {
+      const double a = std::abs(v), room = 1.0 - threshold;
+      return a <= threshold
+                 ? v
+                 : std::copysign(
+                       threshold + room * std::tanh((a - threshold) / room), v);
+    };
+
+    const auto plainCurve = [&](int c, double v) {
+      switch (c) {
+      case 1:
+        return knee(v, 0.7);
+      case 2:
+        return std::clamp(v, -1.0, 1.0);
+      case 3:
+        return knee(v, v >= 0.0 ? 0.5 : 0.9);
+      default:
+        return 1.0 - std::abs(std::fmod(v + 9.0, 4.0) - 2.0);
+      }
+    };
+
+    int wrong = 0;
+
+    for (int c = 1; c <= 4; ++c) {
+      const auto curve = (Curves::Curve)c;
+
+      for (double v = -3.0; v <= 3.0; v += 0.0137) {
+        // Averaged over a tiny step it is the excess there.
+        const double tiny = Curves::averaged(curve, v + 1.0e-4, v - 1.0e-4);
+        if (std::abs(tiny - Curves::excess(curve, v)) > 1.0e-4)
+          ++wrong;
+
+        // The input plus the excess is the plain curve.
+        if (std::abs(v + Curves::excess(curve, v) - plainCurve(c, v)) > 1.0e-6)
+          ++wrong;
+
+        // And over a step of zero, the midpoint, with no division by zero.
+        if (!std::isfinite(Curves::averaged(curve, v, v)))
+          ++wrong;
+      }
+    }
+
+    check(wrong == 0, "each excess makes its plain curve, its antiderivative "
+                      "agrees with it, and a flat step reads the curve itself");
+  }
+}
+
 } // namespace
 
 int main() {
@@ -1093,6 +1376,7 @@ int main() {
   testCassette();
   testPrint();
   testPreamp();
+  testCurves();
 
   std::printf("\n%d checks, %d failures\n", checks, failures);
   return failures == 0 ? 0 : 1;

@@ -1,12 +1,14 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <vector>
 
 #include "dm/dsp/Cassette.h"
 #include "dm/dsp/Console.h"
+#include "dm/dsp/Curves.h"
 #include "dm/dsp/Preamp.h"
 
 namespace dm {
@@ -143,11 +145,29 @@ public:
     return (int)(kLookaheadSeconds * std::max(1.0, sampleRate) + 0.5);
   }
 
-  void prepare(double sampleRate);
+  /// The stage's whole latency, for a processor to report before anything
+  /// has been prepared: the lookahead when it is on, and Curves::kLatency
+  /// when the curves are alias-free.
+  static int latencySamples(double sampleRate, bool ahead,
+                            bool alias) noexcept {
+    return (ahead ? lookaheadSamples(sampleRate) : 0) +
+           (alias ? Curves::kLatency : 0);
+  }
+
+  /// Sets the stage up for a sample rate. Allocates.
+  ///
+  /// @param alias  true to run Soft, Hard, Asymmetric and Fold through
+  ///                   Curves, which leaves their aliases far under the
+  ///                   harmonics and makes every type Curves::kLatency
+  ///                   samples later. False keeps the plain curves at no
+  ///                   extra latency.
+  void prepare(double sampleRate, bool alias = false);
   void reset() noexcept;
 
   /// How late this stage is, in samples, at the rate it was prepared with.
-  int latency() const noexcept { return delay; }
+  int latency() const noexcept {
+    return delay + (aliasFree ? Curves::kLatency : 0);
+  }
 
   /// Where the limiter's window starts in its ring, for the tests. It stays
   /// inside the ring however long the stage runs.
@@ -230,6 +250,23 @@ private:
 
     void process(float &left, float &right, float ceiling) noexcept;
   };
+
+  /// The alias-free curves, and the limiter after them that holds what they
+  /// overshoot to full scale. Used only when prepared with aliasFree.
+  bool aliasFree = false;
+  Curves curves;
+
+  /// The limiter after the curves acts as InstantLimiter does, with its gain
+  /// held in double. In float its recovery stalls a little under one, where
+  /// each step is under half a float step, and this one has to get back to
+  /// exactly one.
+  double curveHeld = 1.0, curveRelease = 0.0;
+
+  /// The limiter's gain delayed by Curves::kLatency, to meet its audio after
+  /// the curves.
+  std::array<float, Curves::kLatency> gainLine{};
+  int gainAt = 0;
+  void limitCurve(float &left, float &right) noexcept;
 
   /// The machines with memory. Each runs only while it is chosen, to save
   /// CPU. Print has its own console and deck, so switching between it and

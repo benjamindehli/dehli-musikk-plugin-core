@@ -52,6 +52,7 @@ endif()
 add_library(dm_plugin_core STATIC
     src/dsp/Cassette.cpp
     src/dsp/Console.cpp
+    src/dsp/Curves.cpp
     src/dsp/Preamp.cpp
     src/dsp/OutputStage.cpp)
 

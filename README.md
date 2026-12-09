@@ -5,6 +5,7 @@ The code the Dehli Musikk audio plugins share, so all of them use the same singl
 ## What is in it
 
 - **The output stage** (`include/dm/dsp/OutputStage.h`): nine ways to keep a mix within full scale, from a plain soft clipper to a lookahead limiter. Every one of them stays within full scale however hard it is driven.
+- **The alias-free curves** (`Curves.h`): Soft, Hard, Asymmetric and Fold with their aliases far under the harmonics, for a plugin that can spare 18 samples of latency.
 - **Console** (`Console.h`): a console's mix bus, measured from a real chain of a transformer, a bus compressor and a tape stage.
 - **Cassette** (`Cassette.h`): a four-track cassette recorder with Dolby B, measured from a real deck.
 - **Preamp** (`Preamp.h`): one channel of a transistor PA mixer driven from its microphone input, measured from a real one.

@@ -63,8 +63,9 @@ float shapeFold(float x) noexcept {
 }
 } // namespace
 
-void OutputStage::prepare(double sampleRate) {
+void OutputStage::prepare(double sampleRate, bool alias) {
   rate = std::max(1.0, sampleRate);
+  aliasFree = alias;
 
   fullDelay = lookaheadSamples(rate);
   fullWindow = std::max(1, fullDelay / 2);
@@ -101,6 +102,7 @@ void OutputStage::prepare(double sampleRate) {
   printCassette.prepare(rate);
   printCassette.setHissDb(kPrintHissDb);
   printLimiter.release = release;
+  curveRelease = std::exp(-1.0 / (0.100 * rate));
   preamp.prepare(rate);
   fadeLength = std::max(1, (int)(kFadeSeconds * rate + 0.5));
 
@@ -144,6 +146,10 @@ void OutputStage::reset() noexcept {
   printCassette.reset();
   printLimiter.held = 1.0f;
   preamp.reset();
+  curves.reset();
+  curveHeld = 1.0;
+  gainLine.fill(1.0f);
+  gainAt = 0;
 
   // Whatever is chosen next starts from here, with the fade already complete.
   started = false;
@@ -160,6 +166,23 @@ void OutputStage::InstantLimiter::process(float &left, float &right,
 
   left *= held;
   right *= held;
+}
+
+void OutputStage::limitCurve(float &left, float &right) noexcept {
+  const double peak = std::max(std::abs(left), std::abs(right));
+  const double wanted = peak > 1.0 ? 1.0 / peak : 1.0;
+
+  curveHeld = wanted < curveHeld ? wanted
+                                 : wanted + (curveHeld - wanted) * curveRelease;
+
+  // Back at exactly one once it is within a millionth, so a quiet passage
+  // after a loud one leaves the curve bit for bit as it arrived.
+  if (curveHeld > 1.0 - 1.0e-6)
+    curveHeld = 1.0;
+
+  // The clamp catches a product that rounds a hair over one.
+  left = shapeHard((float)(left * curveHeld));
+  right = shapeHard((float)(right * curveHeld));
 }
 
 void OutputStage::run(Running which, float &left, float &right) noexcept {
@@ -323,6 +346,42 @@ void OutputStage::process(float *left, float *right, int numSamples,
 
     if (delaying)
       writeIndex = (writeIndex + 1) % delay;
+
+    if (aliasFree) {
+      float l = outLeft, r = outRight;
+      const auto curve = !shaping                 ? Curves::Curve::None
+                         : type == ClipType::Soft ? Curves::Curve::Soft
+                         : type == ClipType::Hard ? Curves::Curve::Hard
+                         : type == ClipType::Asymmetric
+                             ? Curves::Curve::Asymmetric
+                         : type == ClipType::Fold ? Curves::Curve::Fold
+                                                  : Curves::Curve::None;
+
+      // Every type runs through the curves, so the delay is the same for all
+      // of them and a curve chosen later finds its filters already filled.
+      // They see the same signal whatever the type, so what a curve leaves
+      // in their filters when another type is chosen still lines up with the
+      // signal it came from.
+      curves.process(l, r, curve);
+
+      // The limiter's gain, as late as the curves made the audio.
+      const float lateGain = gainLine[(size_t)gainAt];
+      gainLine[(size_t)gainAt] = gain;
+      gainAt = (gainAt + 1) % Curves::kLatency;
+
+      if (curve != Curves::Curve::None) {
+        limitCurve(l, r);
+      } else if (shaping) {
+        // The limiter and the machines, through their backstop as below. It
+        // also bounds what a curve chosen a moment ago left behind.
+        l = shapeHard(l * lateGain);
+        r = shapeHard(r * lateGain);
+      }
+
+      left[n] = l;
+      right[n] = r;
+      continue;
+    }
 
     if (!shaping) {
       left[n] = outLeft;

@@ -54,7 +54,7 @@ ctest --test-dir build --output-on-failure
 
 Warnings are errors when the library is built on its own. With `-DDM_PLUGIN_CORE_SANITIZE=ON`, the library and its tests are built with the address and undefined behaviour sanitizers.
 
-The GUI module's test needs JUCE, so it is off by default. With `-DDM_PLUGIN_CORE_GUI_TESTS=ON`, JUCE is downloaded at the commit `CMakeLists.txt` pins, or taken from `-DJUCE_PATH`, and the test paints every control into an image in memory, off screen. On Linux it needs the headers JUCE's graphics use, which the workflow lists.
+The GUI module's test needs JUCE, so it is off by default. With `-DDM_PLUGIN_CORE_GUI_TESTS=ON`, JUCE is downloaded at the commit `CMakeLists.txt` pins, or taken from `-DJUCE_PATH`, and the test paints every control into an image in memory, off screen. On Linux it needs the headers JUCE's graphics use, which `.github/workflows/platform.yml` lists.
 
 The output stage's test also builds with a single compiler command:
 
@@ -62,7 +62,7 @@ The output stage's test also builds with a single compiler command:
 c++ -std=c++17 -I include tests/output_stage_test.cpp src/dsp/*.cpp
 ```
 
-The C++ is formatted with clang-format 23.1.1 in the stock LLVM style, and the docs, the readme and the workflows with the prettier pinned in `package-lock.json`. CI checks both.
+The C++ is formatted with clang-format 23.1.1 in the stock LLVM style, and the docs, the readme and the workflows with the prettier pinned in `package-lock.json`. CI checks both. It builds and tests on Linux, macOS and Windows, with macOS in a workflow of its own so it can be run again as soon as it ends. GitHub often finds no macOS machine for it, and when a job ends without running a step, a third workflow runs it again, twice at most.
 
 ## Licence
 

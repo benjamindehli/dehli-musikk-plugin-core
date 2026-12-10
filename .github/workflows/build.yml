@@ -17,96 +17,24 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build:
+  # Every platform a plugin built on this library ships for. The steps are in
+  # platform.yml. macOS runs them from macos.yml, in a run of its own, for the
+  # reason given at the top of platform.yml.
+  platforms:
     name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
 
-    # Every platform a plugin built on this library ships for, with warnings
-    # as errors, since that is the default when the library is built on its
-    # own.
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: Linux
             os: ubuntu-latest
-          - name: macOS
-            os: macos-latest
           - name: Windows
             os: windows-latest
 
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Configure
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
-
-      - name: Build
-        run: cmake --build build --config Release --parallel 2
-
-      - name: Test
-        run: ctest --test-dir build --build-config Release --output-on-failure
-
-  gui:
-    name: GUI module, ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-
-    # The GUI module is compiled by the plugins that use it, so it is built
-    # here with JUCE, as a plugin would build it, and its test paints every
-    # control off screen, into an image in memory.
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Linux
-            os: ubuntu-latest
-          - name: macOS
-            os: macos-latest
-          - name: Windows
-            os: windows-latest
-
-    steps:
-      - uses: actions/checkout@v7
-
-      # The headers JUCE's graphics need on Linux. Short apt timeouts and a
-      # few retries, since the runners' mirror stops answering now and then.
-      - name: Install Linux dependencies
-        if: runner.os == 'Linux'
-        timeout-minutes: 10
-        run: |
-          sudo tee /etc/apt/apt.conf.d/99-timeouts >/dev/null <<'CONF'
-          Acquire::Retries "3";
-          Acquire::http::Timeout "20";
-          Acquire::https::Timeout "20";
-          CONF
-
-          for attempt in 1 2 3; do
-            if sudo apt-get update; then
-              break
-            fi
-
-            echo "apt-get update failed on attempt $attempt, retrying"
-            sleep 10
-          done
-
-          sudo apt-get install --no-install-recommends -y \
-            libasound2-dev libfreetype-dev libfontconfig1-dev libx11-dev \
-            libxext-dev libxinerama-dev libxrandr-dev libxcursor-dev \
-            libxcomposite-dev libgl-dev libxi-dev libegl-dev
-
-      - name: Configure
-        run: >
-          cmake -B build-gui
-          -DCMAKE_BUILD_TYPE=Release
-          -DDM_PLUGIN_CORE_GUI_TESTS=ON
-
-      - name: Build
-        run: cmake --build build-gui --config Release --parallel 2 --target dm_gui_test
-
-      - name: Test
-        run: ctest --test-dir build-gui --build-config Release --output-on-failure -R gui
+    uses: ./.github/workflows/platform.yml
+    with:
+      os: ${{ matrix.os }}
 
   sanitizers:
     name: Sanitizers

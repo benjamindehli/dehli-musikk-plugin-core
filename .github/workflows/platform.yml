@@ -1,0 +1,92 @@
+name: Build and test one platform
+
+# The library's tests and the GUI module's test on one platform. The build
+# workflow calls this for Linux and Windows and the macOS workflow calls it for
+# macOS, so the steps are written once and macOS still runs on its own.
+#
+# macOS has a workflow of its own because GitHub often fails to find a hosted
+# macOS machine for a job, which then ends before its first step. A failed job
+# can only be run again once every job in its run has finished, so in the same
+# run as Linux and Windows a macOS job that never started waited for both
+# before it could be retried. Run on its own, it can be retried as soon as it
+# ends, and retry_macos.yml does that by itself.
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        description: The runner label.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 20
+
+    # With warnings as errors, since that is the default when the library is
+    # built on its own.
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 2
+
+      - name: Test
+        run: ctest --test-dir build --build-config Release --output-on-failure
+
+  gui:
+    name: GUI module
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 30
+
+    # The GUI module is compiled by the plugins that use it, so it is built
+    # here with JUCE, as a plugin would build it, and its test paints every
+    # control off screen, into an image in memory.
+    steps:
+      - uses: actions/checkout@v7
+
+      # The headers JUCE's graphics need on Linux. Short apt timeouts and a
+      # few retries, since the runners' mirror stops answering now and then.
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        run: |
+          sudo tee /etc/apt/apt.conf.d/99-timeouts >/dev/null <<'CONF'
+          Acquire::Retries "3";
+          Acquire::http::Timeout "20";
+          Acquire::https::Timeout "20";
+          CONF
+
+          for attempt in 1 2 3; do
+            if sudo apt-get update; then
+              break
+            fi
+
+            echo "apt-get update failed on attempt $attempt, retrying"
+            sleep 10
+          done
+
+          sudo apt-get install --no-install-recommends -y \
+            libasound2-dev libfreetype-dev libfontconfig1-dev libx11-dev \
+            libxext-dev libxinerama-dev libxrandr-dev libxcursor-dev \
+            libxcomposite-dev libgl-dev libxi-dev libegl-dev
+
+      - name: Configure
+        run: >
+          cmake -B build-gui
+          -DCMAKE_BUILD_TYPE=Release
+          -DDM_PLUGIN_CORE_GUI_TESTS=ON
+
+      - name: Build
+        run: cmake --build build-gui --config Release --parallel 2 --target dm_gui_test
+
+      - name: Test
+        run: ctest --test-dir build-gui --build-config Release --output-on-failure -R gui

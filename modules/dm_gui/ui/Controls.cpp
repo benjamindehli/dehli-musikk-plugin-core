@@ -289,6 +289,11 @@ uint16_t starburstFor(char c) {
     return kStH | kStM;
   case '!':
     return kStI | kStL;
+  // The ampersand LED fonts use: a loop at the top from the top bar and the
+  // upper diagonal, the left half below the middle, and the lower diagonal
+  // kicking out to the right upright.
+  case '&':
+    return kStA | kStH | kStI | kStG1 | kStE | kStD | kStK | kStC;
 
   // A space is a cell with every bar unlit.
   case ' ':

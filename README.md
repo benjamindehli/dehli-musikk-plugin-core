@@ -17,7 +17,7 @@ The `dm_gui` JUCE module (`modules/dm_gui`), in `dm::ui`, has the look the plugi
 
 - **The look and feel** (`LookAndFeel.h`): the knob, the fader, the lamp caps, the combo box, the standalone's title bar and the fonts, and the shading the panels are drawn with, such as the recess round a screen and the pocket behind a group.
 - **The controls** (`Controls.h`): a knob, captioned or bare, a segment readout, a level meter, a stereo output meter and an activity lamp.
-- **The lamp buttons and the palette** (`Theme.h`): a button drawn as a lit plastic cap, a switch drawn as a letter on a screen, the colours, and the grain laid over the panels.
+- **The lamp buttons and the palette** (`Theme.h`): a button drawn as a lit plastic cap, a switch drawn as a letter on a screen, the colours, the colour each output machine lights in, and the grain laid over the panels.
 - **The paint cache** (`PaintCache.h`): a control's last two looks, kept as pictures, so a window full of controls is redrawn by copying those pictures.
 
 ## Using it
@@ -34,7 +34,7 @@ FetchContent_MakeAvailable(dm_plugin_core)
 target_link_libraries(MyPlugin PRIVATE dm::plugin_core dm::dm_gui)
 ```
 
-`dm::dm_gui` is there only when JUCE has been added before the library, and a plugin compiles it with its own JUCE settings, as it does JUCE's own modules. Include it as `<dm_gui/dm_gui.h>`.
+`dm::dm_gui` is there only when JUCE has been added before the library, and a plugin compiles it with its own JUCE settings, as it does JUCE's own modules. Linking it links `dm::plugin_core` too, since the machine colours are keyed by `dm::ClipType`. Include it as `<dm_gui/dm_gui.h>`.
 
 To change the library and a plugin together, point the plugin at a local checkout, which then takes the place of the pinned archive:
 

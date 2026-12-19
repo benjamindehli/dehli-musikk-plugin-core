@@ -1,12 +1,13 @@
 // The GUI module, painted off screen into images in memory: every control
-// draws something, the paint cache keeps two looks, and the grain is released
-// with the last look and feel.
+// draws something, the paint cache keeps two looks, the grain is released with
+// the last look and feel, and every machine has a colour of its own.
 
 #include <cmath>
 #include <cstdio>
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <dm_gui/dm_gui.h>
 
@@ -241,6 +242,28 @@ void testHelpers() {
   check(dm::ui::meterSegments(240) == 16, "a meter 240 high has 16 lamps");
 }
 
+void testMachineColours() {
+  section("Machine colours");
+
+  std::vector<juce::Colour> lit;
+  for (int t = 0; t < (int)dm::ClipType::NumTypes; ++t)
+    lit.push_back(dm::ui::machineColour((dm::ClipType)t));
+
+  bool distinct = true;
+  for (size_t i = 0; i < lit.size(); ++i)
+    for (size_t j = i + 1; j < lit.size(); ++j)
+      distinct = distinct && lit[i] != lit[j];
+  check(distinct, "every machine lights in a colour of its own");
+
+  check(dm::ui::machineColour(dm::ClipType::Console) ==
+                juce::Colour(0xfff28057) &&
+            dm::ui::machineColour(dm::ClipType::Cassette) ==
+                juce::Colour(0xffd49806) &&
+            dm::ui::machineColour(dm::ClipType::Preamp) ==
+                juce::Colour(0xff2ec184),
+        "Console, Cassette and Preamp keep the colours their plugins show");
+}
+
 } // namespace
 
 int main() {
@@ -251,6 +274,7 @@ int main() {
   testGrainGoesWithTheLookAndFeel();
   testLooksAPluginCanChange();
   testHelpers();
+  testMachineColours();
 
   std::printf("\n%d checks, %d failures\n", checks, failures);
   return failures == 0 ? 0 : 1;

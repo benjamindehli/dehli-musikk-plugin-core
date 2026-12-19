@@ -5,6 +5,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "PaintCache.h"
+#include "dm/dsp/OutputStage.h"
 
 namespace dm::ui {
 
@@ -59,6 +60,12 @@ inline const juce::Colour soloOn{0xffe8c34a};
 /// A control waiting for MIDI Learn, in a violet used for this alone.
 inline const juce::Colour learning{0xffb07bd4};
 } // namespace colours
+
+/// The colour an output machine lights in, the same wherever it is shown:
+/// Overtonium's bar and the plugins that are one machine each. The nine sit a
+/// ninth of the way round the hue circle apart, at the same lightness and
+/// chroma, so no two are confused.
+juce::Colour machineColour(dm::ClipType);
 
 /// A tile of fine monochrome noise laid over the panels, built once and shared.
 /// Deterministic, so screenshots are repeatable.

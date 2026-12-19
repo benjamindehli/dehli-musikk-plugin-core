@@ -1,5 +1,7 @@
 #include "Theme.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 
 #include "LookAndFeel.h"
@@ -156,6 +158,18 @@ void GlowButton::paintCap(juce::Graphics &g, bool highlighted, bool down) {
   g.setGradientFill(LookAndFeel::legendInk(colour, cap, getToggleState()));
 
   glyphs.draw(g);
+}
+
+juce::Colour machineColour(dm::ClipType t) {
+  // Soft, Hard, Asymmetric, Limiter, Fold, Console, Cassette, Print and
+  // Preamp, a ninth apart.
+  constexpr std::array<juce::uint32, 9> kLit{
+      0xff00bbc3, 0xff31aff8, 0xff9498ff, 0xffce83de, 0xffee79a0,
+      0xfff28057, 0xffd49806, 0xff99b235, 0xff2ec184};
+  static_assert(kLit.size() == (size_t)dm::ClipType::NumTypes);
+
+  return juce::Colour(
+      kLit[(size_t)std::clamp((int)t, 0, (int)kLit.size() - 1)]);
 }
 
 } // namespace dm::ui

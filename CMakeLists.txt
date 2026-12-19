@@ -118,6 +118,10 @@ dm_plugin_core_set_warnings(dm_plugin_core)
 # ------------------------------------------------------------------------------
 if(COMMAND juce_add_module)
     juce_add_module(modules/dm_gui ALIAS_NAMESPACE dm)
+
+    # The machine colours are keyed by dm::ClipType, so the module needs the
+    # output stage's headers, and anything linking the module gets the library.
+    target_link_libraries(dm_gui INTERFACE dm::plugin_core)
 endif()
 
 # ------------------------------------------------------------------------------

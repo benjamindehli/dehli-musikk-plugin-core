@@ -115,11 +115,23 @@ public:
 
   /// paintChannelBackground, drawn from a cached picture keyed by size, scale
   /// and colour. The grain starts at each channel's own corner, so one picture
-  /// serves every channel of the same size.
+  /// serves every channel of the same size. A lit panel adds a fine brushed
+  /// texture to the picture.
   void drawChannelBackground(juce::Graphics &, juce::Rectangle<int> bounds,
                              juce::Colour base);
 
+  /// Lights the panel: a key light across the window, glow from lit knobs and
+  /// lamps, longer knob shadows and a fine texture. Off by default, so a plugin
+  /// keeps its look until it turns this on. A panel that turns it on paints
+  /// the light under its controls with paintControlLight, since a knob only
+  /// draws its contact shadow while the panel is lit. See paintPanelLight and
+  /// paintBackdropFromParent.
+  void setPanelLit(bool);
+  bool isPanelLit() const noexcept { return panelLit; }
+
 private:
+  bool panelLit = false;
+
   struct Background {
     int width = 0, height = 0;
     float scale = 0.0f;
@@ -153,8 +165,41 @@ juce::Colour channelBackgroundAt(juce::Colour base, int y, int height);
 
 /// The same, through the component's look and feel when it is this
 /// plugin's, so the picture it keeps is used.
-void paintChannelBackground(juce::Component &, juce::Graphics &,
+void paintChannelBackground(const juce::Component &, juce::Graphics &,
                             juce::Rectangle<int> bounds, juce::Colour base);
+
+/// Whether the component's look and feel is this module's with the panel lit.
+bool isPanelLit(const juce::Component &);
+
+/// The key light over part of a panel: a little lighter towards the top left
+/// of the window and darker towards the bottom right, over a ground made 10%
+/// darker to make up for what the light adds. Measured from the window, so
+/// neighbouring panels join without a seam. Does nothing on an unlit panel.
+/// paintChannelBackground with a component calls it, so a channel needs no
+/// call of its own.
+void paintPanelLight(const juce::Component &, juce::Graphics &,
+                     juce::Rectangle<int> area);
+
+/// The light the controls on a panel give off, painted on the panel before
+/// they draw: each knob's cast shadow and the glow of its lit ring, and the
+/// glow of each lit lamp. It reaches into children that are neither controls
+/// nor opaque, such as a labelled knob. Each glow fades out just inside the
+/// panel's left and right edges, so it never stops in a hard line where the
+/// next panel starts. Does nothing on an unlit panel.
+///
+/// @param cover  a child that hides what scrolls under it, such as a header
+/// cap. A control behind it whose middle it covers gives off no light, and a
+/// control in front of it still does.
+void paintControlLight(juce::Component &panel, juce::Graphics &,
+                       const juce::Component *cover = nullptr);
+
+/// For an opaque control that stands on a channel and paints its own
+/// backdrop: paints the parent's background behind it with the light, the
+/// glow and the shadows that fall there, so the control shows no flat patch.
+/// Returns false on an unlit panel, where the control paints its plain
+/// backdrop as before.
+bool paintBackdropFromParent(juce::Component &, juce::Graphics &,
+                             juce::Colour base = colours::channel);
 
 /// Picks out the row under the pointer with a band of plain light, so it
 /// lifts every channel's colour by the same amount.

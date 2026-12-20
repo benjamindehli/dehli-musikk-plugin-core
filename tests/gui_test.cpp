@@ -1,6 +1,7 @@
 // The GUI module, painted off screen into images in memory: every control
 // draws something, the paint cache keeps two looks, the grain is released with
-// the last look and feel, and every machine has a colour of its own.
+// the last look and feel, a lit panel's light falls where it should, and every
+// machine has a colour of its own.
 
 #include <cmath>
 #include <cstdio>
@@ -232,6 +233,163 @@ void testLooksAPluginCanChange() {
   check(top.getBrightness() < 0.4f, "and not to the top");
 }
 
+/// A channel of the kind a plugin builds: its background, then the light its
+/// controls give off, then the controls.
+struct LitChannel : juce::Component {
+  const juce::Component *cover = nullptr;
+
+  void paint(juce::Graphics &g) override {
+    dm::ui::paintChannelBackground(*this, g, getLocalBounds(),
+                                   dm::ui::colours::channel);
+    dm::ui::paintControlLight(*this, g, cover);
+  }
+};
+
+/// The whole channel painted, children included.
+juce::Image picture(juce::Component &c) {
+  juce::Image image(juce::Image::ARGB, c.getWidth(), c.getHeight(), true);
+  juce::Graphics g(image);
+  c.paintEntireComponent(g, false);
+  return image;
+}
+
+/// How far apart two colours are, as the largest difference of a channel.
+int apart(juce::Colour a, juce::Colour b) {
+  return juce::jmax(std::abs(a.getRed() - b.getRed()),
+                    std::abs(a.getGreen() - b.getGreen()),
+                    std::abs(a.getBlue() - b.getBlue()));
+}
+
+void testLitPanel() {
+  section("A lit panel");
+
+  dm::ui::LookAndFeel lnf;
+  check(!lnf.isPanelLit(), "the panel is unlit unless a plugin asks");
+
+  LitChannel channel;
+  channel.setLookAndFeel(&lnf);
+  channel.setBounds(0, 0, 40, 200);
+
+  dm::ui::Slider knob;
+  knob.setSliderStyle(juce::Slider::RotaryVerticalDrag);
+  knob.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+  knob.setColour(juce::Slider::rotarySliderFillColourId, juce::Colours::lime);
+  knob.setValue(knob.getMaximum());
+  knob.setBounds(6, 40, 28, 28);
+  channel.addAndMakeVisible(knob);
+
+  dm::ui::ActivityLamp lamp(dm::ui::colours::accent);
+  lamp.setBounds(0, 70, 40, 12);
+  lamp.setBackdrop(dm::ui::channelBackgroundAt(dm::ui::colours::channel, 76,
+                                               channel.getHeight()));
+  channel.addAndMakeVisible(lamp);
+
+  // Just left of the knob, where only glow reaches, and just below it to the
+  // right, where its shadow falls. Both outside the knob's own bounds.
+  const juce::Point<int> beside(5, 54), under(24, 68);
+
+  const auto withAndWithout = [&]() {
+    knob.setVisible(true);
+    const auto with = picture(channel);
+    knob.setVisible(false);
+    const auto without = picture(channel);
+    knob.setVisible(true);
+    return std::make_pair(with, without);
+  };
+
+  {
+    const auto [with, without] = withAndWithout();
+    check(with.getPixelAt(beside.x, beside.y) ==
+                  without.getPixelAt(beside.x, beside.y) &&
+              with.getPixelAt(under.x, under.y) ==
+                  without.getPixelAt(under.x, under.y),
+          "unlit, a knob paints nothing outside its bounds");
+  }
+
+  lnf.setPanelLit(true);
+  check(lnf.isPanelLit() && dm::ui::isPanelLit(channel),
+        "and a plugin can light it");
+
+  {
+    const auto [with, without] = withAndWithout();
+    const auto glow = with.getPixelAt(beside.x, beside.y);
+    const auto plain = without.getPixelAt(beside.x, beside.y);
+    check(glow.getGreen() > plain.getGreen() &&
+              glow.getGreen() - plain.getGreen() >
+                  glow.getRed() - plain.getRed(),
+          "lit, a full ring throws its colour past the knob's bounds");
+
+    check(apart(with.getPixelAt(0, 54), without.getPixelAt(0, 54)) <= 1 &&
+              apart(with.getPixelAt(39, 54), without.getPixelAt(39, 54)) <= 1,
+          "the glow fades out before the channel's edges");
+  }
+
+  knob.getProperties().set("unlit", true);
+  {
+    const auto [with, without] = withAndWithout();
+    check(apart(with.getPixelAt(beside.x, beside.y),
+                without.getPixelAt(beside.x, beside.y)) <= 1,
+          "a dark ring gives no glow");
+
+    // With no glow in the way, the shadow alone darkens the panel below and
+    // to the right of the knob.
+    check(with.getPixelAt(under.x, under.y).getBrightness() <
+              without.getPixelAt(under.x, under.y).getBrightness(),
+          "and a knob's shadow falls past its bounds");
+  }
+  knob.getProperties().remove("unlit");
+
+  // A cap over the top of the channel, in front of the knob and hiding it,
+  // as a header hides the rows scrolled under it. It is too narrow to reach
+  // the pixel beside the knob, so any change there would be the knob's light.
+  {
+    juce::Component cap;
+    cap.setBounds(8, 30, 24, 50);
+    channel.addChildComponent(cap);
+    channel.cover = &cap;
+
+    const auto [with, without] = withAndWithout();
+    check(with.getPixelAt(beside.x, beside.y) ==
+              without.getPixelAt(beside.x, beside.y),
+          "a knob behind a cap gives no light");
+
+    // Brought in front of the cap, the knob is seen and lights the panel.
+    knob.toFront(false);
+    const auto [front, plain] = withAndWithout();
+    check(front.getPixelAt(beside.x, beside.y) !=
+              plain.getPixelAt(beside.x, beside.y),
+          "and one in front of the cap still does");
+
+    channel.cover = nullptr;
+    channel.removeChildComponent(&cap);
+    knob.toBack();
+  }
+
+  // The lamp is opaque, so it paints its own backdrop. Lit, that is the
+  // channel's own, light and shadow included, so its corner matches what the
+  // channel shows there with the lamp gone.
+  {
+    const auto with = picture(channel);
+    lamp.setVisible(false);
+    const auto without = picture(channel);
+    lamp.setVisible(true);
+    check(apart(with.getPixelAt(1, 71), without.getPixelAt(1, 71)) <= 1 &&
+              apart(with.getPixelAt(30, 71), without.getPixelAt(30, 71)) <= 1,
+          "an opaque lamp shows the channel's background behind it");
+  }
+
+  lnf.setPanelLit(false);
+  {
+    const auto flat = dm::ui::channelBackgroundAt(dm::ui::colours::channel, 76,
+                                                  channel.getHeight());
+    const auto corner = picture(channel).getPixelAt(1, 71);
+    check(apart(corner, flat) == 0,
+          "and unlit it paints its own flat backdrop as before");
+  }
+
+  channel.setLookAndFeel(nullptr);
+}
+
 void testHelpers() {
   section("Helpers");
 
@@ -273,6 +431,7 @@ int main() {
   testPaintCache();
   testGrainGoesWithTheLookAndFeel();
   testLooksAPluginCanChange();
+  testLitPanel();
   testHelpers();
   testMachineColours();
 

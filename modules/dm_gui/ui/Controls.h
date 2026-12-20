@@ -244,7 +244,9 @@ public:
   /// The channel background behind this meter, at its top and bottom edges.
   ///
   /// Given these, the meter paints its own backdrop and declares itself
-  /// opaque, so a lamp change repaints only the meter.
+  /// opaque, so a lamp change repaints only the meter. On a lit panel it
+  /// paints the channel's own background instead, light included. See
+  /// paintBackdropFromParent.
   void setBackdrop(juce::Colour top, juce::Colour bottom);
 
   /// @param level  linear amplitude from the audio thread, 0 to 1.
@@ -277,7 +279,8 @@ public:
   }
 
   /// The channel background behind the lamp, so it can paint its own backdrop
-  /// and declare itself opaque. See LevelMeter::setBackdrop.
+  /// and declare itself opaque. On a lit panel it paints the channel's own
+  /// background instead. See LevelMeter::setBackdrop.
   void setBackdrop(juce::Colour);
 
   /// @param brightness  0 to 1, how hard the group is working.

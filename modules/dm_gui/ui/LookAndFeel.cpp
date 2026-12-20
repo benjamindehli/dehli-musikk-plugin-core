@@ -3,6 +3,8 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
+#include <utility>
 
 namespace dm::ui {
 
@@ -21,6 +23,36 @@ constexpr float kGrainStrength = 0.020f;
 
 /// The grain tile's side in pixels.
 constexpr int kGrainSize = 128;
+} // namespace
+
+namespace {
+// ---- the lit panel --------------------------------------------------------
+// Chosen by eye from renders of the whole window, each judged alone at 1x and
+// 2x.
+
+/// The key light's brightest white and darkest black, and how much darker
+/// the ground under it is.
+constexpr float kKeyLightWhite = 0.0275f;
+constexpr float kKeyLightBlack = 0.10f;
+constexpr float kLitGroundDarker = 0.10f;
+
+/// A knob's glow at its middle, unlit and at a full ring, and halfway out.
+constexpr float kKnobGlowBase = 0.03f;
+constexpr float kKnobGlowRing = 0.08f;
+constexpr float kKnobGlowMidBase = 0.015f;
+constexpr float kKnobGlowMidRing = 0.04f;
+
+/// A lit lamp's glow at its middle and part of the way out.
+constexpr float kLampGlow = 0.11f;
+constexpr float kLampGlowMid = 0.04f;
+
+/// Each of the overlapping ellipses of a knob's cast shadow, and its contact
+/// shadow.
+constexpr float kCastShadowStep = 0.0325f;
+constexpr float kContactShadow = 0.175f;
+
+/// The brushed texture's strongest streak.
+constexpr float kTextureStreak = 0.0045f;
 } // namespace
 
 namespace {
@@ -75,13 +107,255 @@ void paintGrain(juce::Graphics &g, juce::Rectangle<int> area) {
   g.fillRect(area);
 }
 
-void paintChannelBackground(juce::Component &c, juce::Graphics &g,
+void paintChannelBackground(const juce::Component &c, juce::Graphics &g,
                             juce::Rectangle<int> bounds, juce::Colour base) {
   if (auto *lnf = dynamic_cast<LookAndFeel *>(&c.getLookAndFeel()))
     lnf->drawChannelBackground(g, bounds, base);
   else
     paintChannelBackground(g, bounds, base);
+
+  paintPanelLight(c, g, bounds);
 }
+
+void LookAndFeel::setPanelLit(bool on) {
+  if (on == panelLit)
+    return;
+
+  panelLit = on;
+
+  // The texture is in the cached pictures.
+  backgrounds.clear();
+}
+
+bool isPanelLit(const juce::Component &c) {
+  const auto *lnf = dynamic_cast<const LookAndFeel *>(&c.getLookAndFeel());
+  return lnf != nullptr && lnf->isPanelLit();
+}
+
+void paintPanelLight(const juce::Component &c, juce::Graphics &g,
+                     juce::Rectangle<int> area) {
+  if (!isPanelLit(c) || area.isEmpty())
+    return;
+
+  g.setColour(juce::Colours::black.withAlpha(kLitGroundDarker));
+  g.fillRect(area);
+
+  // A light above the window, a little in from the left, fading to nothing
+  // part of the way across and to shade at the far corner.
+  auto *window = c.getTopLevelComponent();
+  const auto origin = window->getLocalPoint(&c, juce::Point<int>()).toFloat();
+  const auto w = (float)window->getWidth();
+  const auto h = (float)window->getHeight();
+  const auto lightAt = juce::Point<float>(w * 0.30f, -h * 0.15f) - origin;
+  const auto reach = juce::jmax(w, h) * 1.05f;
+
+  juce::ColourGradient light(juce::Colours::white.withAlpha(kKeyLightWhite),
+                             lightAt,
+                             juce::Colours::black.withAlpha(kKeyLightBlack),
+                             lightAt + juce::Point<float>(reach, 0.0f), true);
+  light.addColour(0.45, juce::Colours::white.withAlpha(0.0f));
+  g.setGradientFill(light);
+  g.fillRect(area);
+}
+
+namespace {
+/// A round glow, squeezed so it stays inside @p width and no taller than
+/// @p tall from its middle, as a radial gradient from @p centre out to
+/// @p reach.
+void fillGlow(juce::Graphics &g, juce::ColourGradient glow,
+              juce::Point<float> centre, float reach, float width,
+              float tall = std::numeric_limits<float>::max()) {
+  const auto room =
+      juce::jmax(2.0f, juce::jmin(centre.x, width - centre.x) - 1.0f);
+  const auto across = juce::jmin(1.0f, room / reach);
+  const auto down = juce::jmin(1.0f, tall / reach);
+
+  juce::Graphics::ScopedSaveState keep(g);
+  g.addTransform(
+      juce::AffineTransform::scale(across, down, centre.x, centre.y));
+  g.setGradientFill(glow);
+  g.fillEllipse(
+      juce::Rectangle<float>(reach * 2.0f, reach * 2.0f).withCentre(centre));
+}
+
+/// How much of a knob's ring is lit, nought to one, and in what colour, from
+/// the same properties the knob reads.
+std::pair<float, juce::Colour> litRing(juce::Slider &s) {
+  const auto &props = s.getProperties();
+  const auto driven = props.getWithDefault("macroColour", {});
+
+  auto lit = driven.isVoid() ? (float)s.valueToProportionOfLength(s.getValue())
+                             : (float)(double)props.getWithDefault(
+                                   "macroResult",
+                                   s.valueToProportionOfLength(s.getValue()));
+
+  if ((bool)props.getWithDefault("bipolar", false))
+    lit = std::abs(lit - 0.5f) * 2.0f;
+
+  const auto colour = driven.isVoid()
+                          ? s.findColour(juce::Slider::rotarySliderFillColourId)
+                          : juce::Colour((juce::uint32)(int)driven);
+
+  return {juce::jlimit(0.0f, 1.0f, lit), colour};
+}
+
+/// The colour a lit button throws: a screen switch's lamp, or a cap's.
+juce::Colour lampOf(const juce::Button &b) {
+  if (const auto *screen = dynamic_cast<const ScreenSwitch *>(&b))
+    return screen->lamp;
+
+  return LookAndFeel::lampColourOf(b, colours::panelAlt);
+}
+
+/// One pass over the controls on a panel, at @p offset from it. Shadows go
+/// down first, in a pass of their own, so no glow sits under a shadow.
+void paintLightOf(juce::Component &panel, juce::Graphics &g,
+                  juce::Point<int> offset, float width,
+                  const juce::Component *cover, bool shadows) {
+  const auto clip = g.getClipBounds();
+
+  // Only the panel's own children can be behind the cover. Further down,
+  // the group they belong to has already been checked.
+  const int coverAt =
+      cover != nullptr ? panel.getIndexOfChildComponent(cover) : -1;
+
+  for (auto *child : panel.getChildren()) {
+    if (!child->isVisible() || child == cover)
+      continue;
+
+    const auto bounds = child->getBounds() + offset;
+
+    if (coverAt >= 0 && panel.getIndexOfChildComponent(child) < coverAt &&
+        cover->getBounds().contains(child->getBounds().getCentre()))
+      continue;
+
+    if (auto *s = dynamic_cast<juce::Slider *>(child)) {
+      if (!s->isRotary())
+        continue;
+
+      const auto dial = bounds.toFloat().reduced(1.0f);
+      const auto r = juce::jmin(dial.getWidth(), dial.getHeight()) * 0.5f;
+      const auto centre = dial.getCentre();
+
+      // Nothing to do outside what is being painted.
+      if (!clip.intersects(dial.expanded(r).getSmallestIntegerContainer()))
+        continue;
+
+      const auto &props = s->getProperties();
+
+      if (shadows) {
+        // Down and to the right, as from a lamp above the top left, from a
+        // few overlapping ellipses, since a blur would cost too much on
+        // hundreds of knobs.
+        const bool ringless = (bool)props.getWithDefault("ringless", false);
+        const auto bodyR = r * (ringless ? 0.86f : 0.68f);
+        const auto body = juce::Rectangle<float>(bodyR * 2.0f, bodyR * 2.0f)
+                              .withCentre(centre)
+                              .translated(bodyR * 0.22f, bodyR * 0.34f);
+        const auto dim = s->isEnabled() ? 1.0f : 0.4f;
+
+        for (int i = 7; i >= 1; --i) {
+          g.setColour(juce::Colours::black.withAlpha(kCastShadowStep * dim));
+          g.fillEllipse(body.expanded((float)i * bodyR * 0.06f));
+        }
+        continue;
+      }
+
+      // A dark ring gives no light: a silenced channel, an effect that is
+      // off, or a knob still to be made.
+      if ((bool)props.getWithDefault("unlit", false) ||
+          (bool)props.getWithDefault("blank", false) ||
+          (bool)props.getWithDefault("ringless", false) || !s->isEnabled())
+        continue;
+
+      const auto [lit, colour] = litRing(*s);
+      juce::ColourGradient glow(
+          colour.withAlpha(kKnobGlowBase + kKnobGlowRing * lit), centre,
+          colour.withAlpha(0.0f), centre + juce::Point<float>(r * 1.55f, 0.0f),
+          true);
+      glow.addColour(
+          0.55, colour.withAlpha(kKnobGlowMidBase + kKnobGlowMidRing * lit));
+      fillGlow(g, glow, centre, r * 1.55f, width);
+      continue;
+    }
+
+    if (auto *b = dynamic_cast<juce::Button *>(child)) {
+      if (shadows || !b->getToggleState() || !b->isEnabled())
+        continue;
+
+      const auto cap = bounds.toFloat();
+      const auto centre = cap.getCentre();
+      const auto reach = juce::jmax(cap.getWidth(), cap.getHeight()) * 1.1f;
+
+      if (!clip.intersects(cap.withSizeKeepingCentre(reach * 2.0f, reach * 2.0f)
+                               .getSmallestIntegerContainer()))
+        continue;
+
+      // Shaped to the lamp, so a wide cap gives a wide, low patch of light.
+      const auto colour = lampOf(*b);
+      juce::ColourGradient glow(colour.withAlpha(kLampGlow), centre,
+                                colour.withAlpha(0.0f),
+                                centre + juce::Point<float>(reach, 0.0f), true);
+      glow.addColour(0.4, colour.withAlpha(kLampGlowMid));
+      fillGlow(g, glow, centre, reach, width, cap.getHeight() * 1.6f);
+      continue;
+    }
+
+    // A group such as a labelled knob holds controls of its own. An opaque
+    // child paints its own backdrop, light included.
+    if (!child->isOpaque())
+      paintLightOf(*child, g, offset + child->getPosition(), width, nullptr,
+                   shadows);
+  }
+}
+} // namespace
+
+void paintControlLight(juce::Component &panel, juce::Graphics &g,
+                       const juce::Component *cover) {
+  if (!isPanelLit(panel))
+    return;
+
+  const auto width = (float)panel.getWidth();
+  paintLightOf(panel, g, {}, width, cover, true);
+  paintLightOf(panel, g, {}, width, cover, false);
+}
+
+bool paintBackdropFromParent(juce::Component &child, juce::Graphics &g,
+                             juce::Colour base) {
+  auto *parent = child.getParentComponent();
+
+  if (parent == nullptr || !isPanelLit(child))
+    return false;
+
+  // The parent's own background and light, moved so this child's corner is
+  // where it stands on the parent. Only what falls inside this child is
+  // painted.
+  juce::Graphics::ScopedSaveState keep(g);
+  g.setOrigin(-child.getPosition());
+  paintChannelBackground(*parent, g, parent->getLocalBounds(), base);
+  paintControlLight(*parent, g);
+  return true;
+}
+
+namespace {
+/// Fine vertical streaks, light and dark, as on brushed metal. Seeded from
+/// the size, so a picture comes out the same on every run.
+void paintBrushedTexture(juce::Graphics &g, juce::Rectangle<int> bounds) {
+  const auto r = bounds.toFloat();
+  juce::Random rng(bounds.getWidth() * 13 + bounds.getHeight());
+
+  for (int i = 0; i < bounds.getWidth() * 4; ++i) {
+    const auto x = rng.nextFloat() * r.getWidth();
+    const auto length = (0.2f + 0.8f * rng.nextFloat()) * r.getHeight();
+    const auto y = rng.nextFloat() * (r.getHeight() - length);
+    const auto ink =
+        rng.nextBool() ? juce::Colours::white : juce::Colours::black;
+
+    g.setColour(ink.withAlpha(kTextureStreak * (0.4f + rng.nextFloat())));
+    g.fillRect(r.getX() + x, r.getY() + y, 0.5f, length);
+  }
+}
+} // namespace
 
 void LookAndFeel::drawChannelBackground(juce::Graphics &g,
                                         juce::Rectangle<int> bounds,
@@ -110,6 +384,9 @@ void LookAndFeel::drawChannelBackground(juce::Graphics &g,
         juce::AffineTransform::scale((float)w / (float)bounds.getWidth(),
                                      (float)h / (float)bounds.getHeight()));
     paintChannelBackground(into, bounds.withZeroOrigin(), base);
+
+    if (panelLit)
+      paintBrushedTexture(into, bounds.withZeroOrigin());
   }
 
   if (backgrounds.size() >= 6)
@@ -465,10 +742,19 @@ void LookAndFeel::drawRotarySlider(juce::Graphics &g, int x, int y, int width,
 
   // Cast shadow, down and to the right, from a few overlapping ellipses. A blur
   // would be too expensive on hundreds of controls.
-  const auto cast = body.translated(bodyR * 0.10f, bodyR * 0.18f);
-  for (int i = 3; i >= 1; --i) {
-    g.setColour(juce::Colours::black.withAlpha(0.09f * dim));
-    g.fillEllipse(cast.expanded((float)i * bodyR * 0.07f));
+  // On a lit panel the panel paints the long shadow, which falls past the
+  // knob's own bounds, and the knob keeps a contact shadow under its collar.
+  // See paintControlLight.
+  if (panelLit) {
+    g.setColour(juce::Colours::black.withAlpha(kContactShadow * dim));
+    g.fillEllipse(
+        body.translated(bodyR * 0.04f, bodyR * 0.08f).expanded(bodyR * 0.03f));
+  } else {
+    const auto cast = body.translated(bodyR * 0.10f, bodyR * 0.18f);
+    for (int i = 3; i >= 1; --i) {
+      g.setColour(juce::Colours::black.withAlpha(0.09f * dim));
+      g.fillEllipse(cast.expanded((float)i * bodyR * 0.07f));
+    }
   }
 
   // ---- the collar -----------------------------------------------------------

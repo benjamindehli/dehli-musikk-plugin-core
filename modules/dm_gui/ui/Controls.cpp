@@ -13,6 +13,9 @@ void Slider::paint(juce::Graphics &g) {
   LookKey key;
   key.add(getValue()).add(isEnabled()).add(getProperties());
 
+  // A lit panel's knob draws a different shadow.
+  key.add(isPanelLit(*this));
+
   for (const auto id :
        {juce::Slider::rotarySliderFillColourId,
         juce::Slider::rotarySliderOutlineColourId, juce::Slider::trackColourId,
@@ -774,7 +777,7 @@ bool ActivityLamp::push(float brightness) {
 void ActivityLamp::paint(juce::Graphics &g) {
   const auto bounds = getLocalBounds().toFloat();
 
-  if (isOpaque()) {
+  if (isOpaque() && !paintBackdropFromParent(*this, g)) {
     g.setColour(backdrop);
     g.fillRect(bounds);
   }
@@ -816,7 +819,23 @@ void ActivityLamp::paint(juce::Graphics &g) {
   }
 
   // Blended against the backdrop and drawn solid, so the face is opaque and
-  // covers the recess shadow under it.
+  // covers the recess shadow under it. A lit panel's backdrop varies with the
+  // light, so there the channel's own background is painted inside the face
+  // first and the face's tint goes over it.
+  if (isOpaque() && isPanelLit(*this)) {
+    {
+      juce::Graphics::ScopedSaveState keep(g);
+      juce::Path face;
+      face.addEllipse(lamp);
+      g.reduceClipRegion(face);
+      paintBackdropFromParent(*this, g);
+    }
+
+    g.setColour(colour.withAlpha(0.16f + 0.84f * lit));
+    g.fillEllipse(lamp);
+    return;
+  }
+
   g.setColour(isOpaque()
                   ? backdrop.interpolatedWith(colour, 0.16f + 0.84f * lit)
                   : colour.withAlpha(0.16f + 0.84f * lit));
@@ -903,7 +922,7 @@ juce::Rectangle<int> LevelMeter::push(float level) {
 void LevelMeter::paint(juce::Graphics &g) {
   // The slice of channel background this meter stands on, painted here so
   // the component can be opaque.
-  if (isOpaque()) {
+  if (isOpaque() && !paintBackdropFromParent(*this, g)) {
     g.setGradientFill(juce::ColourGradient(backdropTop, 0.0f, 0.0f,
                                            backdropBottom, 0.0f,
                                            (float)getHeight(), false));

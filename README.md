@@ -15,7 +15,7 @@ The code the Dehli Musikk audio plugins share, so all of them use the same singl
 
 The `dm_gui` JUCE module (`modules/dm_gui`), in `dm::ui`, has the look the plugins share:
 
-- **The look and feel** (`LookAndFeel.h`): the knob, the fader, the lamp caps, the combo box, the standalone's title bar and the fonts, and the shading the panels are drawn with, such as the recess round a screen and the pocket behind a group.
+- **The look and feel** (`LookAndFeel.h`): the knob, the fader, the lamp caps, the combo box, the standalone's title bar and the fonts, and the shading the panels are drawn with, such as the recess round a screen and the pocket behind a group. A plugin can also light its panel: a key light across the window, a glow from lit knobs and lamps, longer knob shadows and a fine brushed texture. It is off until the plugin turns it on with `setPanelLit`, and a lit panel paints the light under its controls with `paintControlLight`.
 - **The controls** (`Controls.h`): a knob, captioned or bare, a segment readout, a level meter, a stereo output meter and an activity lamp.
 - **The lamp buttons and the palette** (`Theme.h`): a button drawn as a lit plastic cap, a switch drawn as a letter on a screen, the colours, the colour each output machine lights in, and the grain laid over the panels.
 - **The paint cache** (`PaintCache.h`): a control's last two looks, kept as pictures, so a window full of controls is redrawn by copying those pictures.

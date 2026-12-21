@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -129,8 +131,25 @@ public:
   void setPanelLit(bool);
   bool isPanelLit() const noexcept { return panelLit; }
 
+  /// The picture paintBackdropFromParent draws, at @p scale, from a cache.
+  /// The picture is keyed by everything the backdrop is painted from: where
+  /// the control stands in its panel and in the window, the scale, the colour,
+  /// and the state of each knob and lamp whose light falls on it. A lamp or a
+  /// meter that redraws on every frame then copies a picture, and the picture
+  /// is painted again only when the light behind it changes. A null image when
+  /// the control has no parent.
+  juce::Image backdropOf(juce::Component &child, float scale,
+                         juce::Colour base);
+
+  /// How many backdrop pictures are held, for tests.
+  size_t backdropCount() const noexcept { return backdrops.size(); }
+
 private:
   bool panelLit = false;
+
+  /// Backdrops by key. Emptied when it grows past a limit, since keys from
+  /// light that has since changed are never asked for again.
+  std::unordered_map<std::uint64_t, juce::Image> backdrops;
 
   struct Background {
     int width = 0, height = 0;
@@ -200,6 +219,12 @@ void paintControlLight(juce::Component &panel, juce::Graphics &,
 /// backdrop as before.
 bool paintBackdropFromParent(juce::Component &, juce::Graphics &,
                              juce::Colour base = colours::channel);
+
+/// The picture paintBackdropFromParent draws, for a control that draws it more
+/// than once, such as inside its face as well as behind it. A null image on an
+/// unlit panel.
+juce::Image backdropFromParent(juce::Component &, juce::Graphics &,
+                               juce::Colour base = colours::channel);
 
 /// Picks out the row under the pointer with a band of plain light, so it
 /// lifts every channel's colour by the same amount.

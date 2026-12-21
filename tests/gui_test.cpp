@@ -306,9 +306,18 @@ void testLitPanel() {
           "unlit, a knob paints nothing outside its bounds");
   }
 
+  // Low on the channel, clear of the knob and the lamp, where the light has
+  // turned to shade.
+  const juce::Point<int> ground(20, 190);
+  const auto unlitGround = picture(channel).getPixelAt(ground.x, ground.y);
+
   lnf.setPanelLit(true);
   check(lnf.isPanelLit() && dm::ui::isPanelLit(channel),
         "and a plugin can light it");
+
+  check(picture(channel).getPixelAt(ground.x, ground.y).getBrightness() <
+            unlitGround.getBrightness(),
+        "lit, the ground in the shade is darker");
 
   {
     const auto [with, without] = withAndWithout();
@@ -376,6 +385,32 @@ void testLitPanel() {
     check(apart(with.getPixelAt(1, 71), without.getPixelAt(1, 71)) <= 1 &&
               apart(with.getPixelAt(30, 71), without.getPixelAt(30, 71)) <= 1,
           "an opaque lamp shows the channel's background behind it");
+  }
+
+  // The backdrop is a picture kept by the look and feel, painted again only
+  // when the light behind the lamp changes.
+  {
+    picture(channel);
+    const auto held = lnf.backdropCount();
+    picture(channel);
+    check(held > 0 && lnf.backdropCount() == held,
+          "a lamp painted again copies the picture it already has");
+
+    // The knob's glow reaches into the lamp's bounds, so a new value is a new
+    // picture, and that one still matches the channel.
+    knob.setValue(knob.getMinimum());
+    const auto with = picture(channel);
+    check(lnf.backdropCount() > held,
+          "a knob whose light falls on the lamp gives it a new picture");
+
+    lamp.setVisible(false);
+    const auto without = picture(channel);
+    lamp.setVisible(true);
+    check(apart(with.getPixelAt(1, 71), without.getPixelAt(1, 71)) <= 1 &&
+              apart(with.getPixelAt(30, 71), without.getPixelAt(30, 71)) <= 1,
+          "and the new picture shows the channel as it now is");
+
+    knob.setValue(knob.getMaximum());
   }
 
   lnf.setPanelLit(false);

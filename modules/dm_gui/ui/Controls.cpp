@@ -777,7 +777,13 @@ bool ActivityLamp::push(float brightness) {
 void ActivityLamp::paint(juce::Graphics &g) {
   const auto bounds = getLocalBounds().toFloat();
 
-  if (isOpaque() && !paintBackdropFromParent(*this, g)) {
+  // On a lit panel, the picture of the panel behind the lamp, drawn here and
+  // again inside the face.
+  const auto behind = isOpaque() ? backdropFromParent(*this, g) : juce::Image();
+
+  if (behind.isValid()) {
+    g.drawImage(behind, bounds);
+  } else if (isOpaque()) {
     g.setColour(backdrop);
     g.fillRect(bounds);
   }
@@ -822,13 +828,13 @@ void ActivityLamp::paint(juce::Graphics &g) {
   // covers the recess shadow under it. A lit panel's backdrop varies with the
   // light, so there the channel's own background is painted inside the face
   // first and the face's tint goes over it.
-  if (isOpaque() && isPanelLit(*this)) {
+  if (behind.isValid()) {
     {
       juce::Graphics::ScopedSaveState keep(g);
       juce::Path face;
       face.addEllipse(lamp);
       g.reduceClipRegion(face);
-      paintBackdropFromParent(*this, g);
+      g.drawImage(behind, bounds);
     }
 
     g.setColour(colour.withAlpha(0.16f + 0.84f * lit));

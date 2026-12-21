@@ -84,6 +84,20 @@ public:
 
   std::function<void()> onUserDragStart, onUserDragEnd;
 
+  /// Leaves Left and Right to the component the slider sits in, so a plugin
+  /// can move the focus across a grid of controls with them. Up and Down still
+  /// change the value. Off by default, where all four arrows change it.
+  void setLeftRightPassedOn(bool on) noexcept { leftRightPassedOn = on; }
+  bool isLeftRightPassedOn() const noexcept { return leftRightPassedOn; }
+
+  bool keyPressed(const juce::KeyPress &key) override {
+    if (leftRightPassedOn && !key.getModifiers().isAnyModifierKeyDown() &&
+        (key == juce::KeyPress::leftKey || key == juce::KeyPress::rightKey))
+      return false;
+
+    return juce::Slider::keyPressed(key);
+  }
+
   /// Drawn from a cached picture while everything that decides its look stays
   /// the same. See paint for what counts as a change.
   void paint(juce::Graphics &) override;
@@ -91,6 +105,7 @@ public:
 private:
   bool dragging = false;
   bool drawing = false;
+  bool leftRightPassedOn = false;
 
   PaintCache looks;
 };

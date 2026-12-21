@@ -20,6 +20,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "ui/Controls.h"
+#include "ui/FocusIndicator.h"
 #include "ui/LookAndFeel.h"
 #include "ui/PaintCache.h"
 #include "ui/Theme.h"

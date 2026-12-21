@@ -425,6 +425,101 @@ void testLitPanel() {
   channel.setLookAndFeel(nullptr);
 }
 
+/// A plain panel painted one grey, so anything the mark adds shows.
+struct GreyPanel : juce::Component {
+  void paint(juce::Graphics &g) override {
+    g.fillAll(juce::Colour(0xff404040));
+  }
+};
+
+void testKeyboardFocus() {
+  section("Keyboard focus");
+
+  dm::ui::Slider knob;
+  knob.setSliderStyle(juce::Slider::RotaryVerticalDrag);
+  knob.setRange(0.0, 10.0, 1.0);
+  knob.setValue(5.0);
+
+  check(!knob.isLeftRightPassedOn() &&
+            knob.keyPressed(juce::KeyPress(juce::KeyPress::leftKey)) &&
+            knob.getValue() < 5.0,
+        "a knob changes its value with Left, as JUCE's does");
+
+  knob.setValue(5.0);
+  knob.setLeftRightPassedOn(true);
+  check(!knob.keyPressed(juce::KeyPress(juce::KeyPress::leftKey)) &&
+            !knob.keyPressed(juce::KeyPress(juce::KeyPress::rightKey)) &&
+            juce::exactlyEqual(knob.getValue(), 5.0),
+        "with Left and Right passed on, it leaves them to its panel");
+  check(knob.keyPressed(juce::KeyPress(juce::KeyPress::upKey)) &&
+            knob.getValue() > 5.0,
+        "and still changes its value with Up");
+
+  // A panel with a button, and a strip inside it that scrolls a second button
+  // half out of sight past its right edge.
+  GreyPanel window;
+  window.setSize(200, 100);
+
+  juce::TextButton button;
+  button.setBounds(50, 30, 40, 20);
+  window.addAndMakeVisible(button);
+
+  GreyPanel strip;
+  strip.setBounds(120, 10, 60, 80);
+  window.addAndMakeVisible(strip);
+
+  juce::TextButton hidden;
+  hidden.setBounds(40, 20, 40, 20);
+  strip.addAndMakeVisible(hidden);
+
+  dm::ui::FocusIndicator mark;
+  window.addAndMakeVisible(mark);
+
+  bool clicks = true, childClicks = true;
+  mark.getInterceptsMouseClicks(clicks, childClicks);
+  check(mark.getBounds() == window.getLocalBounds() && !clicks &&
+            mark.shownFor() == nullptr && mark.markArea().isEmpty(),
+        "the mark covers its window, takes no clicks and starts put away");
+
+  const auto before = picture(window);
+  mark.showFor(button);
+  const auto with = picture(window);
+
+  check(mark.shownFor() == &button &&
+            mark.markArea() ==
+                button.getBounds().expanded(dm::ui::FocusIndicator::kReach),
+        "shown for a control, it stands round the control's bounds");
+
+  // On the left arm of the corner at the button's top left, and the middle of
+  // its top edge, which corners leave alone.
+  const auto corner = with.getPixelAt(48, 33);
+  check(corner.getBrightness() > 0.8f,
+        "and draws a white corner just outside it");
+  check(with.getPixelAt(70, 28) == before.getPixelAt(70, 28),
+        "and leaves the middle of each side as it was");
+
+  mark.hide();
+  const auto after = picture(window);
+  bool same = true;
+  for (int y = 0; y < window.getHeight(); ++y)
+    for (int x = 0; x < window.getWidth(); ++x)
+      same = same && after.getPixelAt(x, y) == before.getPixelAt(x, y);
+  check(same && mark.shownFor() == nullptr,
+        "put away, it leaves the window as it was");
+
+  mark.showFor(hidden);
+  const auto seen = mark.markArea();
+  check(!seen.isEmpty() && seen.getRight() <= strip.getRight() &&
+            seen.getX() == strip.getX() + 40 - dm::ui::FocusIndicator::kReach,
+        "a control half out of its strip is marked only as far as it shows");
+
+  hidden.setTopLeftPosition(70, 20);
+  check(mark.markArea().isEmpty(),
+        "and one scrolled right out of sight is not marked");
+
+  mark.hide();
+}
+
 void testHelpers() {
   section("Helpers");
 
@@ -467,6 +562,7 @@ int main() {
   testGrainGoesWithTheLookAndFeel();
   testLooksAPluginCanChange();
   testLitPanel();
+  testKeyboardFocus();
   testHelpers();
   testMachineColours();
 

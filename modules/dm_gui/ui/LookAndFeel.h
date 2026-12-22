@@ -77,8 +77,10 @@ public:
   /// A square plastic cap standing in a moulded well, lit from behind when
   /// @p on.
   ///
-  /// The cap only sinks while @p down, which is a finger on it. Being on leaves
-  /// it raised.
+  /// Unlit and untouched, the cap stands above the moulding, with a shadow
+  /// down and to the right across the bevel and its top and left edges
+  /// catching the light. On, or under a finger while @p down, it sits level
+  /// with the moulding, as a latching switch does.
   ///
   /// @param lamp  the colour behind the plastic, lit or unlit.
   static void drawLampCap(juce::Graphics &, juce::Rectangle<float> bounds,

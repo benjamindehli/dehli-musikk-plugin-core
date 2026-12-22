@@ -520,6 +520,68 @@ void testKeyboardFocus() {
   mark.hide();
 }
 
+void testRaisedCaps() {
+  section("An unlit cap stands above the panel");
+
+  using LF = dm::ui::LookAndFeel;
+
+  // A cap drawn into a larger picture, so the margin round it shows anything
+  // drawn outside the button.
+  const juce::Rectangle<float> bounds(6.0f, 6.0f, 48.0f, 22.0f);
+  const auto lamp = dm::ui::colours::accent;
+
+  const auto draw = [&](bool on, bool down) {
+    juce::Image image(juce::Image::ARGB, 60, 34, true);
+    juce::Graphics g(image);
+    LF::drawLampCap(g, bounds, lamp, on, false, down, LF::LampGang::Alone);
+    return image;
+  };
+
+  const auto brightness = [](const juce::Image &image, int x, int y) {
+    return image.getPixelAt(x, y).getPerceivedBrightness();
+  };
+
+  const auto cap = LF::lampCapBounds(bounds, LF::LampGang::Alone);
+  const auto raised = draw(false, false);
+  const auto pressed = draw(false, true);
+  const auto lit = draw(true, false);
+  const auto litPressed = draw(true, true);
+
+  // On the bevel under the cap's bottom right corner, where its shadow falls.
+  const int shadowX = (int)cap.getRight();
+  const int shadowY = (int)cap.getBottom();
+
+  check(brightness(raised, shadowX, shadowY) <
+            brightness(pressed, shadowX, shadowY) - 0.01f,
+        "an unlit cap casts a shadow on the bevel below it, which a finger on "
+        "it takes away");
+  check(lit.getPixelAt(shadowX, shadowY) ==
+            litPressed.getPixelAt(shadowX, shadowY),
+        "a lit cap casts none");
+
+  // The line of light along the top, a row inside the cap's edge.
+  const int middle = (int)cap.getCentreX();
+  const int top = (int)cap.getY() + 1;
+
+  check(brightness(raised, middle, top) >
+            brightness(raised, middle, top + 1) + 0.03f,
+        "an unlit cap's top edge catches the light");
+  check(brightness(lit, middle, top) <=
+            brightness(lit, middle, top + 1) + 0.03f,
+        "a lit cap's does not");
+
+  // Nothing outside the button.
+  bool outside = true;
+
+  for (int y = 0; y < raised.getHeight(); ++y)
+    for (int x = 0; x < raised.getWidth(); ++x)
+      if (!bounds.contains((float)x + 0.5f, (float)y + 0.5f) &&
+          raised.getPixelAt(x, y).getAlpha() != 0)
+        outside = false;
+
+  check(outside, "the shadow stays inside the moulding");
+}
+
 void testHelpers() {
   section("Helpers");
 
@@ -563,6 +625,7 @@ int main() {
   testLooksAPluginCanChange();
   testLitPanel();
   testKeyboardFocus();
+  testRaisedCaps();
   testHelpers();
   testMachineColours();
 

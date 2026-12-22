@@ -1559,6 +1559,27 @@ void LookAndFeel::drawLampCap(juce::Graphics &g, juce::Rectangle<float> bounds,
     g.fillRoundedRectangle(well, outerCorner);
   }
 
+  // ---- standing up ---------------------------------------------------------
+  // Unlit and untouched, the cap stands above the moulding: it casts a shadow
+  // down and to the right across the bevel. Lit or pressed it is level with
+  // the moulding and casts none.
+  const bool raised = !on && !down;
+
+  if (raised) {
+    juce::Graphics::ScopedSaveState state(g);
+    g.reduceClipRegion(well.toNearestIntEdges());
+
+    const auto reach = juce::jmax(1.0f, wall * 0.75f);
+
+    for (int step = 3; step >= 1; --step) {
+      const auto t = (float)step / 3.0f;
+      g.setColour(juce::Colours::black.withAlpha(0.22f));
+      g.fillRoundedRectangle(
+          cap.translated(reach * t * 0.7f, reach * t).expanded(0.5f * t),
+          corner + t);
+    }
+  }
+
   // ---- the cap ------------------------------------------------------------
   // A shallow wash from top to bottom.
   {
@@ -1606,6 +1627,16 @@ void LookAndFeel::drawLampCap(juce::Graphics &g, juce::Rectangle<float> bounds,
   // Lighter on a lit cap.
   g.setColour(juce::Colours::black.withAlpha(on ? 0.30f : 0.45f));
   g.drawRoundedRectangle(cap.reduced(0.5f), corner, 1.0f);
+
+  // A raised cap's top and left edges catch the light.
+  if (raised) {
+    g.setColour(juce::Colours::white.withAlpha(0.30f));
+    g.fillRect(cap.getX() + 1.0f, cap.getY() + 1.0f, cap.getWidth() - 2.0f,
+               1.0f);
+    g.setColour(juce::Colours::white.withAlpha(0.14f));
+    g.fillRect(cap.getX() + 1.0f, cap.getY() + 2.0f, 1.0f,
+               cap.getHeight() - 3.0f);
+  }
 }
 
 void LookAndFeel::drawButtonFace(juce::Graphics &g, juce::Button &button,

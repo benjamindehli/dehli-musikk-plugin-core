@@ -592,6 +592,43 @@ void testKeyboardFocus() {
         "and one scrolled right out of sight is not marked");
 
   mark.hide();
+  hidden.setTopLeftPosition(40, 20);
+
+  // JUCE gives the focus back to the control that last had it when the window
+  // gets it back, as it does when a menu closes, with no button down.
+  mark.focusMoved(&button, true);
+  check(mark.shownFor() == nullptr,
+        "a click that gives a control the focus shows no mark");
+
+  mark.focusMoved(nullptr, false);
+  mark.focusMoved(&button, false);
+  check(mark.shownFor() == nullptr,
+        "nor does the focus coming back to it when a menu closes");
+
+  mark.focusMoved(&hidden, false);
+  check(mark.shownFor() == &hidden,
+        "the keyboard moving the focus on shows the mark");
+
+  mark.focusMoved(&button, false);
+  check(mark.shownFor() == &button,
+        "and moving it back to the clicked control shows it there");
+
+  juce::TextButton dialog;
+  mark.focusMoved(&button, true);
+  mark.focusMoved(&dialog, false);
+  mark.focusMoved(&button, false);
+  check(mark.shownFor() == nullptr,
+        "a window of its own closing gives the focus back without a mark");
+
+  mark.focusMoved(&button, true);
+  mark.showFor(button);
+  mark.focusMoved(nullptr, false);
+  mark.focusMoved(&button, false);
+  check(mark.shownFor() == &button,
+        "once the plugin marks the clicked control, the focus coming back "
+        "keeps the mark");
+
+  mark.hide();
 }
 
 void testRaisedCaps() {

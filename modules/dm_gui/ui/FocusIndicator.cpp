@@ -29,6 +29,7 @@ FocusIndicator::~FocusIndicator() {
 }
 
 void FocusIndicator::showFor(juce::Component &control) {
+  clickedOn = nullptr;
   target = &control;
   moveMark();
   startTimerHz(30);
@@ -91,20 +92,45 @@ void FocusIndicator::fitParent() {
 }
 
 void FocusIndicator::globalFocusChanged(juce::Component *focused) {
-  auto *parent = getParentComponent();
-
   // A click moves the focus before the click itself is passed on, so a
   // button held down means the pointer moved it.
-  const bool byPointer =
-      juce::ModifierKeys::currentModifiers.isAnyMouseButtonDown();
+  focusMoved(focused,
+             juce::ModifierKeys::currentModifiers.isAnyMouseButtonDown());
+}
 
-  if (focused == nullptr || parent == nullptr || focused == parent ||
-      !parent->isParentOf(focused) || byPointer) {
+void FocusIndicator::focusMoved(juce::Component *focused, bool byPointer) {
+  auto *parent = getParentComponent();
+
+  const bool inside = focused != nullptr && parent != nullptr &&
+                      (focused == parent || parent->isParentOf(focused));
+
+  // JUCE gives the focus back to the control that last had it when the
+  // window gets it back, with no button down. Coming back to where a click
+  // left it is the window's doing, and the keyboard's own moves start from
+  // any other control in the plugin.
+  const bool cameBack =
+      focused != nullptr && focused == clickedOn.getComponent();
+
+  if (byPointer)
+    clickedOn = focused;
+  else if (inside && !cameBack)
+    clickedOn = nullptr;
+
+  if (!inside || focused == parent || byPointer || cameBack) {
     hide();
     return;
   }
 
   showFor(*focused);
+}
+
+void FocusIndicator::clicked() {
+  // A click on something that takes no focus leaves it where it was, and a
+  // click that moves it is caught by focusMoved first.
+  if (auto *focused = juce::Component::getCurrentlyFocusedComponent())
+    clickedOn = focused;
+
+  hide();
 }
 
 void FocusIndicator::timerCallback() {

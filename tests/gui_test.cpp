@@ -260,6 +260,80 @@ int apart(juce::Colour a, juce::Colour b) {
                     std::abs(a.getBlue() - b.getBlue()));
 }
 
+/// A knob turned or a lamp switched repaints the panel as far as its light
+/// reaches, and nothing else does.
+void testLightRepaint() {
+  section("Repainting a control's light");
+
+  dm::ui::LookAndFeel lnf;
+  LitChannel channel;
+  channel.setLookAndFeel(&lnf);
+  channel.setBounds(0, 0, 40, 200);
+
+  dm::ui::Slider knob;
+  knob.setSliderStyle(juce::Slider::RotaryVerticalDrag);
+  knob.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+  knob.setValue(knob.getMaximum());
+  knob.setBounds(6, 40, 28, 28);
+  channel.addAndMakeVisible(knob);
+
+  dm::ui::GlowButton lamp;
+  lamp.setClickingTogglesState(true);
+  lamp.setBounds(10, 120, 20, 12);
+  channel.addAndMakeVisible(lamp);
+
+  // A knob inside a group, as a labelled knob is.
+  juce::Component group;
+  group.setBounds(0, 150, 40, 40);
+  dm::ui::Slider inner;
+  inner.setSliderStyle(juce::Slider::RotaryVerticalDrag);
+  inner.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+  inner.setBounds(10, 5, 20, 20);
+  group.addAndMakeVisible(inner);
+  channel.addAndMakeVisible(group);
+
+  check(dm::ui::repaintChangedLight(channel).isEmpty(),
+        "unlit, nothing is repainted");
+
+  lnf.setPanelLit(true);
+  check(dm::ui::repaintChangedLight(channel).isEmpty(),
+        "the first look only takes note of each control");
+  check(dm::ui::repaintChangedLight(channel).isEmpty(),
+        "and with nothing changed, nothing is repainted");
+
+  knob.setValue(knob.getMinimum());
+  const auto turned = dm::ui::repaintChangedLight(channel).getBounds();
+  check(turned.contains(knob.getBounds().expanded(6)),
+        "a knob turned repaints past its bounds, where its glow reaches (" +
+            turned.toString().toStdString() + ")");
+  check(dm::ui::repaintChangedLight(channel).isEmpty(), "and only once");
+
+  lamp.setToggleState(true, juce::dontSendNotification);
+  const auto on = dm::ui::repaintChangedLight(channel).getBounds();
+  check(on.contains(lamp.getBounds().expanded(8)),
+        "a lamp switched on repaints round its cap (" +
+            on.toString().toStdString() + ")");
+
+  lamp.setToggleState(false, juce::dontSendNotification);
+  check(!dm::ui::repaintChangedLight(channel).isEmpty(),
+        "and so does one switched off");
+
+  knob.getProperties().set("unlit", true);
+  check(!dm::ui::repaintChangedLight(channel).isEmpty(),
+        "a knob whose ring goes dark repaints its glow away");
+
+  inner.setValue(inner.getMaximum());
+  const auto deep = dm::ui::repaintChangedLight(channel).getBounds();
+  check(deep.contains(channel.getLocalArea(&group, inner.getBounds())),
+        "a knob inside a group is followed too, in the panel's coordinates");
+
+  knob.setTopLeftPosition(6, 44);
+  check(dm::ui::repaintChangedLight(channel).isEmpty(),
+        "a knob that only moves, as in a scroll, repaints nothing more");
+
+  channel.setLookAndFeel(nullptr);
+}
+
 void testLitPanel() {
   section("A lit panel");
 
@@ -623,6 +697,7 @@ int main() {
   testPaintCache();
   testGrainGoesWithTheLookAndFeel();
   testLooksAPluginCanChange();
+  testLightRepaint();
   testLitPanel();
   testKeyboardFocus();
   testRaisedCaps();

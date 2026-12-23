@@ -214,6 +214,16 @@ void paintPanelLight(const juce::Component &, juce::Graphics &,
 void paintControlLight(juce::Component &panel, juce::Graphics &,
                        const juce::Component *cover = nullptr);
 
+/// Repaints the light of each knob and lamp under @p root whose light has
+/// changed since the last call. A control repaints only its own bounds, and
+/// its glow and shadow reach past them onto the panel, so a plugin calls this
+/// from a timer it already runs. Keeps a small record on each control of how
+/// lit it is, its colour, whether it is on and enabled, and the flags that
+/// darken it. Where it stands is left out, so scrolling repaints nothing
+/// extra. The first call only writes the records. Does nothing on an unlit
+/// panel. Returns the areas it repainted, in @p root's coordinates.
+juce::RectangleList<int> repaintChangedLight(juce::Component &root);
+
 /// For an opaque control that stands on a channel and paints its own
 /// backdrop: paints the parent's background behind it with the light, the
 /// glow and the shadows that fall there, so the control shows no flat patch.

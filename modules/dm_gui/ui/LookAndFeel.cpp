@@ -438,6 +438,97 @@ void paintControlLight(juce::Component &panel, juce::Graphics &g,
   paintLightOf(panel, {}, cover, pass);
 }
 
+namespace {
+/// What a knob or a lamp's light depends on, apart from where it stands, and
+/// how far round it the light and the shadow reach, in its own coordinates.
+/// Through the same choices as paintLightOf. False for anything else.
+bool lightOf(juce::Component &c, std::uint64_t &state,
+             juce::Rectangle<int> &reach) {
+  LookKey key;
+  const auto bounds = c.getLocalBounds();
+
+  if (auto *s = dynamic_cast<juce::Slider *>(&c)) {
+    if (!s->isRotary())
+      return false;
+
+    const auto &props = s->getProperties();
+    const auto [lit, colour] = litRing(*s);
+    key.add(1)
+        .add(s->isEnabled())
+        .add((bool)props.getWithDefault("ringless", false))
+        .add((bool)props.getWithDefault("unlit", false))
+        .add((bool)props.getWithDefault("blank", false))
+        .add(lit)
+        .add(colour);
+
+    // The glow reaches 1.55 radii from the middle and the cast shadow a
+    // little less.
+    const auto dial = bounds.toFloat().reduced(1.0f);
+    const auto r = juce::jmin(dial.getWidth(), dial.getHeight()) * 0.5f;
+    reach = dial.withSizeKeepingCentre(r * 3.2f, r * 3.2f)
+                .getSmallestIntegerContainer();
+  } else if (auto *b = dynamic_cast<juce::Button *>(&c)) {
+    const bool on = b->getToggleState() && b->isEnabled();
+    key.add(2).add(on);
+
+    if (on)
+      key.add(lampOf(*b));
+
+    const auto cap = bounds.toFloat();
+    const auto across = juce::jmax(cap.getWidth(), cap.getHeight()) * 2.2f;
+    reach =
+        cap.withSizeKeepingCentre(across, across).getSmallestIntegerContainer();
+  } else {
+    return false;
+  }
+
+  state = key.value();
+  return true;
+}
+
+void repaintChangedLightUnder(juce::Component &root, juce::Component &at,
+                              const juce::Identifier &record,
+                              juce::RectangleList<int> &repainted) {
+  for (auto *child : at.getChildren()) {
+    if (!child->isVisible())
+      continue;
+
+    std::uint64_t state = 0;
+    juce::Rectangle<int> reach;
+
+    if (lightOf(*child, state, reach)) {
+      auto &props = child->getProperties();
+      const auto *was = props.getVarPointer(record);
+      const auto now = (juce::int64)state;
+
+      if (was == nullptr || (juce::int64)*was != now) {
+        // The first walk only writes the record, since the panel paints all
+        // of it when it first shows.
+        if (was != nullptr) {
+          const auto area = root.getLocalArea(child, reach);
+          root.repaint(area);
+          repainted.add(area);
+        }
+
+        props.set(record, now);
+      }
+    }
+
+    repaintChangedLightUnder(root, *child, record, repainted);
+  }
+}
+} // namespace
+
+juce::RectangleList<int> repaintChangedLight(juce::Component &root) {
+  juce::RectangleList<int> repainted;
+
+  if (isPanelLit(root))
+    repaintChangedLightUnder(root, root, juce::Identifier("dmLightState"),
+                             repainted);
+
+  return repainted;
+}
+
 juce::Image LookAndFeel::backdropOf(juce::Component &child, float scale,
                                     juce::Colour base) {
   auto *parent = child.getParentComponent();

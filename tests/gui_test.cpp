@@ -631,6 +631,42 @@ void testKeyboardFocus() {
   mark.hide();
 }
 
+void testRecessStaysOutside() {
+  section("A recess leaves its opening alone");
+
+  // A plain panel with a recess drawn on it and no face over it, which is what
+  // a faint tint over a hole shows.
+  const auto panel = juce::Colour(0xff1e2126);
+  juce::Image image(juce::Image::ARGB, 40, 40, true);
+  {
+    juce::Graphics g(image);
+    g.fillAll(panel);
+    dm::ui::paintRecess(g, {10.0f, 10.0f, 20.0f, 20.0f}, 3.0f);
+  }
+
+  // The opening's rounded corners leave three pixels at each corner to the
+  // lip.
+  bool inside = true;
+  for (int y = 10; y < 30; ++y)
+    for (int x = 10; x < 30; ++x) {
+      const bool corner = (x < 13 || x > 26) && (y < 13 || y > 26);
+      inside = inside && (corner || image.getPixelAt(x, y) == panel);
+    }
+  check(inside, "every pixel inside the opening is the panel's own");
+
+  const auto brightness = [&](int x, int y) {
+    return image.getPixelAt(x, y).getPerceivedBrightness();
+  };
+  const auto ground = panel.getPerceivedBrightness();
+
+  check(brightness(9, 20) < ground && brightness(20, 9) < ground,
+        "the edge along the top and the left is in shadow");
+  check(brightness(30, 20) > ground && brightness(20, 30) > ground,
+        "the edge along the bottom and the right is lit");
+  check(image.getPixelAt(5, 20) == panel && image.getPixelAt(35, 20) == panel,
+        "and the panel beyond the lip is untouched");
+}
+
 void testRaisedCaps() {
   section("An unlit cap stands above the panel");
 
@@ -737,6 +773,7 @@ int main() {
   testLightRepaint();
   testLitPanel();
   testKeyboardFocus();
+  testRecessStaysOutside();
   testRaisedCaps();
   testHelpers();
   testMachineColours();

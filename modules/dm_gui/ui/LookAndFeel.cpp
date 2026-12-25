@@ -783,18 +783,24 @@ void paintRecess(juce::Graphics &g, juce::Rectangle<float> opening,
   // The lit lip first, then the shadow over it: the opening moved up and to
   // the left by the depth, which leaves light along the bottom and the right.
   // The shadow is the size of the opening, so the lip comes out even on every
-  // side. It is clipped to the lip so it stays off bare panel at the top left
-  // corner.
+  // side. Both are clipped to the ring between the lip's edge and the
+  // opening, so the shadow stays off bare panel at the top left corner and
+  // nothing lies under the face. A face drawn as a faint tint, such as an
+  // unlit lamp, then shows the panel through it and stays centred in its
+  // hole.
   const auto lip = opening.expanded(depth);
+
+  juce::Path ring;
+  ring.addRoundedRectangle(lip, corner + depth);
+  ring.addRoundedRectangle(opening, corner);
+  ring.setUsingNonZeroWinding(false);
+
+  juce::Graphics::ScopedSaveState keep(g);
+  g.reduceClipRegion(ring);
 
   g.setColour(juce::Colours::white.withAlpha(0.11f));
   g.fillRoundedRectangle(lip, corner + depth);
 
-  juce::Path rim;
-  rim.addRoundedRectangle(lip, corner + depth);
-
-  juce::Graphics::ScopedSaveState keep(g);
-  g.reduceClipRegion(rim);
   g.setColour(juce::Colours::black.withAlpha(0.6f));
   g.fillRoundedRectangle(opening.translated(-depth, -depth), corner + depth);
 }

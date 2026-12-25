@@ -824,10 +824,9 @@ void ActivityLamp::paint(juce::Graphics &g) {
     g.fillEllipse(lamp.expanded(diameter * 0.18f));
   }
 
-  // Blended against the backdrop and drawn solid, so the face is opaque and
-  // covers the recess shadow under it. A lit panel's backdrop varies with the
-  // light, so there the channel's own background is painted inside the face
-  // first and the face's tint goes over it.
+  // Blended against the backdrop and drawn solid. A lit panel's backdrop
+  // varies with the light, so there the channel's own background is painted
+  // inside the face first and the face's tint goes over it.
   if (behind.isValid()) {
     {
       juce::Graphics::ScopedSaveState keep(g);

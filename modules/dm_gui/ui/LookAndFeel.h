@@ -266,8 +266,8 @@ void paintGroupPocketShade(juce::Graphics &, juce::Rectangle<int> group);
 /// The lip around the opening a screen or a lamp is set into, drawn outside
 /// @p opening.
 ///
-/// Call it before drawing the face. Both shapes also run under the opening, so
-/// the face has to be opaque or the shadow shows through it.
+/// Call it before drawing the face. The lip and its shadow stay outside the
+/// opening, so a translucent face shows the panel through it.
 ///
 /// @param opening  the face that will be drawn over it.
 /// @param corner  that face's own corner radius. Half the height gives a

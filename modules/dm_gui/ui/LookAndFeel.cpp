@@ -617,6 +617,44 @@ bool paintBackdropFromParent(juce::Component &child, juce::Graphics &g,
   return true;
 }
 
+juce::Colour averageColour(const juce::Image &picture,
+                           juce::Rectangle<float> bounds,
+                           juce::Rectangle<float> glass) {
+  if (!picture.isValid() || bounds.isEmpty())
+    return {};
+
+  const auto sx = (float)picture.getWidth() / bounds.getWidth();
+  const auto sy = (float)picture.getHeight() / bounds.getHeight();
+  const auto area =
+      juce::Rectangle<float>((glass.getX() - bounds.getX()) * sx,
+                             (glass.getY() - bounds.getY()) * sy,
+                             glass.getWidth() * sx, glass.getHeight() * sy)
+          .getSmallestIntegerContainer()
+          .getIntersection(picture.getBounds());
+
+  if (area.isEmpty())
+    return {};
+
+  const juce::Image::BitmapData pixels(picture, area.getX(), area.getY(),
+                                       area.getWidth(), area.getHeight());
+  double r = 0.0, gr = 0.0, b = 0.0, a = 0.0;
+
+  for (int y = 0; y < area.getHeight(); ++y)
+    for (int x = 0; x < area.getWidth(); ++x) {
+      const auto c = pixels.getPixelColour(x, y);
+      r += c.getRed();
+      gr += c.getGreen();
+      b += c.getBlue();
+      a += c.getAlpha();
+    }
+
+  const auto n = (double)area.getWidth() * (double)area.getHeight();
+  return juce::Colour((juce::uint8)juce::roundToInt(r / n),
+                      (juce::uint8)juce::roundToInt(gr / n),
+                      (juce::uint8)juce::roundToInt(b / n),
+                      (juce::uint8)juce::roundToInt(a / n));
+}
+
 namespace {
 /// Fine vertical streaks, light and dark, as on brushed metal. Seeded from
 /// the size, so a picture comes out the same on every run.
@@ -782,11 +820,13 @@ void paintRecess(juce::Graphics &g, juce::Rectangle<float> opening,
                  float corner, float depth) {
   // The lit lip first, then the shadow over it: the opening moved up and to
   // the left by the depth, which leaves light along the bottom and the right.
-  // The shadow is the size of the opening, so the lip comes out even on every
-  // side. Both are clipped to the ring between the lip's edge and the
-  // opening, so the shadow stays off bare panel at the top left corner and
-  // nothing lies under the face. A face drawn as a faint tint, such as an
-  // unlit lamp, then shows the panel through it and stays centred in its
+  // The shadow is three quarters of the depth wider and taller than the
+  // opening, so it reaches round the top right and bottom left corners. The
+  // panel is dark, so a shadow shows less than a lit edge does, and this
+  // keeps the two looking even. Both are clipped to the ring between the lip's
+  // edge and the opening, so the shadow stays off bare panel at the top left
+  // corner and nothing lies under the face. A face drawn as a faint tint, such
+  // as an unlit lamp, then shows the panel through it and stays centred in its
   // hole.
   const auto lip = opening.expanded(depth);
 
@@ -802,7 +842,11 @@ void paintRecess(juce::Graphics &g, juce::Rectangle<float> opening,
   g.fillRoundedRectangle(lip, corner + depth);
 
   g.setColour(juce::Colours::black.withAlpha(0.6f));
-  g.fillRoundedRectangle(opening.translated(-depth, -depth), corner + depth);
+  const auto reach = 0.75f * depth;
+  g.fillRoundedRectangle(
+      opening.translated(-depth, -depth)
+          .withSize(opening.getWidth() + reach, opening.getHeight() + reach),
+      corner + depth);
 }
 
 void strokeGlowing(juce::Graphics &g, const juce::Path &path,

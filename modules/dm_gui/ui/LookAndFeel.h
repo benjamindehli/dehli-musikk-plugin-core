@@ -238,6 +238,17 @@ bool paintBackdropFromParent(juce::Component &, juce::Graphics &,
 juce::Image backdropFromParent(juce::Component &, juce::Graphics &,
                                juce::Colour base = colours::channel);
 
+/// The colour of a backdrop picture averaged over a lamp's glass, so the glass
+/// takes the light that falls there and none of the panel's texture.
+///
+/// @param picture  a backdrop, such as backdropFromParent returns, at any
+/// scale.
+/// @param bounds  where the picture is drawn, in the control's coordinates.
+/// @param glass  the face, in the same coordinates.
+juce::Colour averageColour(const juce::Image &picture,
+                           juce::Rectangle<float> bounds,
+                           juce::Rectangle<float> glass);
+
 /// Picks out the row under the pointer with a band of plain light, so it
 /// lifts every channel's colour by the same amount.
 void paintRowHighlight(juce::Graphics &, juce::Rectangle<int> row);

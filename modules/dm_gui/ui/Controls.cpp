@@ -825,25 +825,14 @@ void ActivityLamp::paint(juce::Graphics &g) {
   }
 
   // Blended against the backdrop and drawn solid. A lit panel's backdrop
-  // varies with the light, so there the channel's own background is painted
-  // inside the face first and the face's tint goes over it.
-  if (behind.isValid()) {
-    {
-      juce::Graphics::ScopedSaveState keep(g);
-      juce::Path face;
-      face.addEllipse(lamp);
-      g.reduceClipRegion(face);
-      g.drawImage(behind, bounds);
-    }
+  // varies with the light, so there the glass takes the backdrop's colour
+  // averaged over the face, which keeps the light and leaves out the panel's
+  // texture.
+  const auto ground =
+      behind.isValid() ? averageColour(behind, bounds, lamp) : backdrop;
 
-    g.setColour(colour.withAlpha(0.16f + 0.84f * lit));
-    g.fillEllipse(lamp);
-    return;
-  }
-
-  g.setColour(isOpaque()
-                  ? backdrop.interpolatedWith(colour, 0.16f + 0.84f * lit)
-                  : colour.withAlpha(0.16f + 0.84f * lit));
+  g.setColour(isOpaque() ? ground.interpolatedWith(colour, 0.16f + 0.84f * lit)
+                         : colour.withAlpha(0.16f + 0.84f * lit));
   g.fillEllipse(lamp);
 }
 

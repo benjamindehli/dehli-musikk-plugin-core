@@ -487,6 +487,18 @@ void testLitPanel() {
     knob.setValue(knob.getMaximum());
   }
 
+  // The glass is smooth: the panel's texture stops at the lamp's face, so an
+  // unlit lamp is one colour across its middle.
+  {
+    const auto image = picture(channel);
+    const auto middle = image.getPixelAt(20, 76);
+    bool even = true;
+    for (int y = 75; y <= 77; ++y)
+      for (int x = 18; x <= 22; ++x)
+        even = even && apart(image.getPixelAt(x, y), middle) <= 1;
+    check(even, "an unlit lamp's glass shows none of the panel's texture");
+  }
+
   lnf.setPanelLit(false);
   {
     const auto flat = dm::ui::channelBackgroundAt(dm::ui::colours::channel, 76,
@@ -665,6 +677,44 @@ void testRecessStaysOutside() {
         "the edge along the bottom and the right is lit");
   check(image.getPixelAt(5, 20) == panel && image.getPixelAt(35, 20) == panel,
         "and the panel beyond the lip is untouched");
+
+  // A deeper recess, where the corners are wide enough to see the shadow
+  // reach round them.
+  juce::Image deep(juce::Image::ARGB, 40, 40, true);
+  {
+    juce::Graphics g(deep);
+    g.fillAll(panel);
+    dm::ui::paintRecess(g, {10.0f, 10.0f, 20.0f, 20.0f}, 3.0f, 4.0f);
+  }
+  const auto deepBrightness = [&](int x, int y) {
+    return deep.getPixelAt(x, y).getPerceivedBrightness();
+  };
+  check(deepBrightness(25, 8) < ground && deepBrightness(8, 25) < ground,
+        "the shadow reaches round the top right and bottom left corners");
+  check(deepBrightness(31, 20) > ground && deepBrightness(20, 31) > ground,
+        "and the bottom and right edges stay lit");
+}
+
+void testAverageColour() {
+  section("The colour under a lamp's glass");
+
+  // Stripes one pixel wide in a picture drawn at twice its size, so every
+  // pixel of the glass maps onto two of the picture's.
+  juce::Image stripes(juce::Image::ARGB, 20, 20, true);
+  for (int y = 0; y < 20; ++y)
+    for (int x = 0; x < 20; ++x)
+      stripes.setPixelAt(x, y,
+                         x % 2 == 0 ? juce::Colour(0xff102030)
+                                    : juce::Colour(0xff304050));
+
+  const auto mean = dm::ui::averageColour(stripes, {0.0f, 0.0f, 10.0f, 10.0f},
+                                          {2.0f, 2.0f, 4.0f, 4.0f});
+  check(mean == juce::Colour(0xff203040),
+        "light and dark stripes average to the colour between them");
+
+  check(dm::ui::averageColour({}, {0.0f, 0.0f, 10.0f, 10.0f},
+                              {2.0f, 2.0f, 4.0f, 4.0f}) == juce::Colour(),
+        "and no picture gives no colour");
 }
 
 void testRaisedCaps() {
@@ -774,6 +824,7 @@ int main() {
   testLitPanel();
   testKeyboardFocus();
   testRecessStaysOutside();
+  testAverageColour();
   testRaisedCaps();
   testHelpers();
   testMachineColours();

@@ -518,6 +518,76 @@ struct GreyPanel : juce::Component {
   }
 };
 
+/// The key light on a flat panel: it only gets darker from the window's top
+/// left corner to its bottom right, and it runs in straight bands across the
+/// way the knob shadows fall.
+void testKeyLightFalls() {
+  section("The key light");
+
+  dm::ui::LookAndFeel lnf;
+  lnf.setPanelLit(true);
+
+  juce::Component window;
+  window.setLookAndFeel(&lnf);
+  window.setBounds(0, 0, 600, 450);
+
+  juce::Image image(juce::Image::RGB, window.getWidth(), window.getHeight(),
+                    true);
+  {
+    juce::Graphics g(image);
+    g.fillAll(dm::ui::colours::channel);
+    dm::ui::paintPanelLight(window, g, window.getLocalBounds());
+  }
+
+  const auto level = [&image](float x, float y) {
+    const auto c = image.getPixelAt(
+        juce::jlimit(0, image.getWidth() - 1, juce::roundToInt(x)),
+        juce::jlimit(0, image.getHeight() - 1, juce::roundToInt(y)));
+    return c.getRed() + c.getGreen() + c.getBlue();
+  };
+
+  // Along the diagonal, in forty steps, each against the darkest before it.
+  // One level of rounding up is allowed per colour channel.
+  int rises = 0;
+  int last = level(0.0f, 0.0f);
+  int darkest = last;
+  const int first = last;
+
+  for (int i = 1; i <= 40; ++i) {
+    const auto t = (float)i / 40.0f;
+    last = level(t * 599.0f, t * 449.0f);
+    if (last > darkest + 3)
+      ++rises;
+    darkest = juce::jmin(darkest, last);
+  }
+
+  check(rises == 0, "it never gets lighter towards the bottom right");
+  check(last < first - 12, "and it is darker at the bottom right than the "
+                           "top left");
+
+  // Across the light, at right angles to the way the shadows fall (0.22
+  // across, 0.34 down), the panel is the same.
+  int bent = 0;
+
+  for (const auto start :
+       {juce::Point<float>(100.0f, 300.0f), juce::Point<float>(200.0f, 350.0f),
+        juce::Point<float>(150.0f, 200.0f)}) {
+    const int here = level(start.x, start.y);
+    const auto length = std::hypot(0.34f, 0.22f);
+
+    for (float k = 40.0f; k <= 160.0f; k += 40.0f) {
+      const int there =
+          level(start.x + k * 0.34f / length, start.y - k * 0.22f / length);
+      if (std::abs(there - here) > 3)
+        ++bent;
+    }
+  }
+
+  check(bent == 0, "it runs in straight bands along the shadows");
+
+  window.setLookAndFeel(nullptr);
+}
+
 void testKeyboardFocus() {
   section("Keyboard focus");
 
@@ -822,6 +892,7 @@ int main() {
   testLooksAPluginCanChange();
   testLightRepaint();
   testLitPanel();
+  testKeyLightFalls();
   testKeyboardFocus();
   testRecessStaysOutside();
   testAverageColour();

@@ -57,8 +57,20 @@ constexpr float kLightDown = 0.34f;
 constexpr float kCastShadowStep = 0.0325f;
 constexpr float kContactShadow = 0.175f;
 
-/// The brushed texture's strongest streak.
-constexpr float kTextureStreak = 0.0045f;
+/// The brushed texture: how far along the brushing each line's brightness is
+/// averaged, in points, and how much a line one standard deviation bright
+/// lifts the panel, or one as dark deepens it, as the alpha of white or black.
+/// Deepening takes a larger alpha, since the panel is dark: both move it about
+/// two thirds of a level.
+constexpr float kBrushSmear = 80.0f;
+constexpr float kBrushLift = 0.0022f;
+constexpr float kBrushDeepen = 0.020f;
+
+/// The brushed tile, in points: as many lines as kBrushLines side by side and
+/// kBrushLength long. kBrushLines is no multiple of a channel's width, so the
+/// channels in a window each show lines of their own.
+constexpr int kBrushLines = 296;
+constexpr int kBrushLength = 640;
 } // namespace
 
 namespace {
@@ -116,7 +128,7 @@ void paintGrain(juce::Graphics &g, juce::Rectangle<int> area) {
 void paintChannelBackground(const juce::Component &c, juce::Graphics &g,
                             juce::Rectangle<int> bounds, juce::Colour base) {
   if (auto *lnf = dynamic_cast<LookAndFeel *>(&c.getLookAndFeel()))
-    lnf->drawChannelBackground(g, bounds, base);
+    lnf->drawChannelBackground(c, g, bounds, base);
   else
     paintChannelBackground(g, bounds, base);
 
@@ -132,6 +144,7 @@ void LookAndFeel::setPanelLit(bool on) {
   // The texture is in the cached pictures.
   backgrounds.clear();
   backdrops.clear();
+  tiles.clear();
 }
 
 void LookAndFeel::windowResized(juce::Component &window) {
@@ -712,26 +725,152 @@ juce::Colour averageColour(const juce::Image &picture,
 }
 
 namespace {
-/// Fine vertical streaks, light and dark, as on brushed metal. Seeded from
-/// the size, so a picture comes out the same on every run.
-void paintBrushedTexture(juce::Graphics &g, juce::Rectangle<int> bounds) {
-  const auto r = bounds.toFloat();
-  juce::Random rng(bounds.getWidth() * 13 + bounds.getHeight());
+/// Brushed metal as a seamless tile at @p scale: noise smeared a long way
+/// along the brushing, so every line has a brightness of its own that comes and
+/// goes gradually along it, as the grooves of real brushed metal do. The lines
+/// run across with @p across and down otherwise. Both the smear and the
+/// softening between lines wrap round, so the tile repeats without a seam. A
+/// fixed seed, so a picture comes out the same on every run.
+juce::Image brushedTile(float scale, bool across) {
+  const auto lines =
+      juce::jmax(2, juce::roundToInt((float)kBrushLines * scale));
+  const auto along =
+      juce::jmax(2, juce::roundToInt((float)kBrushLength * scale));
+  const auto smear =
+      juce::jlimit(2, along, juce::roundToInt(kBrushSmear * scale));
 
-  for (int i = 0; i < bounds.getWidth() * 4; ++i) {
-    const auto x = rng.nextFloat() * r.getWidth();
-    const auto length = (0.2f + 0.8f * rng.nextFloat()) * r.getHeight();
-    const auto y = rng.nextFloat() * (r.getHeight() - length);
-    const auto ink =
-        rng.nextBool() ? juce::Colours::white : juce::Colours::black;
+  juce::Random rng(0x5EED0002);
 
-    g.setColour(ink.withAlpha(kTextureStreak * (0.4f + rng.nextFloat())));
-    g.fillRect(r.getX() + x, r.getY() + y, 0.5f, length);
+  // A rough normal from three uniforms, scaled to a standard deviation of one.
+  const auto noise = [&rng] {
+    return (rng.nextFloat() + rng.nextFloat() + rng.nextFloat() - 1.5f) * 2.0f;
+  };
+
+  // Each line's noise averaged over the smear by a running sum that wraps
+  // round the end of the line.
+  std::vector<float> value((size_t)lines * (size_t)along);
+  std::vector<float> line((size_t)along);
+  const auto norm = 1.0f / std::sqrt((float)smear);
+
+  for (int l = 0; l < lines; ++l) {
+    for (auto &n : line)
+      n = noise();
+
+    float sum = 0.0f;
+    for (int i = 0; i < smear; ++i)
+      sum += line[(size_t)i];
+
+    for (int i = 0; i < along; ++i) {
+      value[(size_t)l * (size_t)along + (size_t)i] = sum * norm;
+      sum += line[(size_t)((i + smear) % along)] - line[(size_t)i];
+    }
   }
+
+  // A little softening from line to line, so no line is a single pixel
+  // sharp, kept at a standard deviation of one.
+  const auto soften = 1.0f / std::sqrt(0.375f);
+  const auto at = [&](int l, int i) {
+    return value[(size_t)((l + lines) % lines) * (size_t)along + (size_t)i];
+  };
+
+  juce::Image picture(juce::Image::ARGB, across ? along : lines,
+                      across ? lines : along, true);
+  juce::Image::BitmapData pixels(picture, juce::Image::BitmapData::writeOnly);
+
+  for (int l = 0; l < lines; ++l)
+    for (int i = 0; i < along; ++i) {
+      const auto v =
+          (0.25f * at(l - 1, i) + 0.5f * at(l, i) + 0.25f * at(l + 1, i)) *
+          soften;
+      const auto ink =
+          v > 0.0f
+              ? juce::Colours::white.withAlpha(juce::jmin(1.0f, v * kBrushLift))
+              : juce::Colours::black.withAlpha(
+                    juce::jmin(1.0f, -v * kBrushDeepen));
+      pixels.setPixelColour(across ? i : l, across ? l : i, ink);
+    }
+
+  return picture;
+}
+
+/// Where a component's corner stands for the brushed texture: its place in
+/// the window, added up from its parents, leaving out the scroll of any
+/// viewport on the way, so the texture moves with what scrolls.
+juce::Point<int> textureOrigin(const juce::Component &c) {
+  juce::Point<int> at;
+
+  for (auto *walk = &c; walk != nullptr; walk = walk->getParentComponent()) {
+    const auto *holder = walk->getParentComponent();
+    const auto *viewport =
+        holder != nullptr
+            ? dynamic_cast<const juce::Viewport *>(holder->getParentComponent())
+            : nullptr;
+
+    if (viewport == nullptr || viewport->getViewedComponent() != walk)
+      at += walk->getPosition();
+
+    if (walk->isOnDesktop())
+      break;
+  }
+
+  return at;
 }
 } // namespace
 
-void LookAndFeel::drawChannelBackground(juce::Graphics &g,
+const juce::Image &LookAndFeel::brushTile(float scale, bool across) {
+  for (const auto &t : tiles)
+    if (std::abs(t.scale - scale) < 1.0e-4f && t.across == across)
+      return t.picture;
+
+  // One for each direction at the scale in use. Past a few, they are scales
+  // from before a move to another display.
+  if (tiles.size() >= 4)
+    tiles.erase(tiles.begin());
+
+  tiles.push_back({scale, across, brushedTile(scale, across)});
+  return tiles.back().picture;
+}
+
+namespace {
+/// Lays @p tile over @p area in the display's own pixels, so it is copied
+/// pixel for pixel, with the tile's corner at -@p origin.
+void layTile(juce::Graphics &g, const juce::Image &tile,
+             juce::Point<int> origin, juce::Rectangle<int> area, float scale) {
+  const auto from = origin.toFloat() * scale;
+
+  juce::Graphics::ScopedSaveState keep(g);
+  g.addTransform(juce::AffineTransform::scale(1.0f / scale));
+  g.setTiledImageFill(tile, -juce::roundToInt(from.x),
+                      -juce::roundToInt(from.y), 1.0f);
+  g.fillRect((area.toFloat() * scale).getSmallestIntegerContainer());
+}
+} // namespace
+
+void paintPanelTexture(const juce::Component &panel, juce::Graphics &g,
+                       juce::Rectangle<int> area, bool across, float corner) {
+  auto *lnf = dynamic_cast<LookAndFeel *>(&panel.getLookAndFeel());
+
+  if (lnf == nullptr || !lnf->isPanelLit() || area.isEmpty())
+    return;
+
+  juce::Graphics::ScopedSaveState keep(g);
+
+  if (corner > 0.0f) {
+    juce::Path shape;
+    shape.addRoundedRectangle(area.toFloat(), corner);
+    g.reduceClipRegion(shape);
+  } else {
+    g.reduceClipRegion(area);
+  }
+
+  // Laid from the panel's place in the window, so each panel shows its own
+  // part of it.
+  const auto scale = g.getInternalContext().getPhysicalPixelScaleFactor();
+  layTile(g, lnf->brushTile(scale, across), textureOrigin(panel), area, scale);
+}
+
+void LookAndFeel::drawChannelBackground(const juce::Component &channel,
+                                        juce::Graphics &g,
                                         juce::Rectangle<int> bounds,
                                         juce::Colour base) {
   if (bounds.isEmpty())
@@ -739,10 +878,17 @@ void LookAndFeel::drawChannelBackground(juce::Graphics &g,
 
   const auto scale = g.getInternalContext().getPhysicalPixelScaleFactor();
 
+  // Lit, the texture is in the picture, so a channel's picture holds its own
+  // part of it, found from where it stands in the window. Unlit, one picture
+  // serves every channel of the same size.
+  const auto lit = isPanelLit();
+  const auto at =
+      lit ? textureOrigin(channel) + bounds.getPosition() : juce::Point<int>();
+
   for (const auto &b : backgrounds)
     if (b.width == bounds.getWidth() && b.height == bounds.getHeight() &&
         std::abs(b.scale - scale) < 1.0e-4f && b.base == base.getARGB() &&
-        b.lit == isPanelLit()) {
+        b.lit == lit && b.at == at) {
       g.drawImage(b.picture, bounds.toFloat());
       return;
     }
@@ -759,16 +905,29 @@ void LookAndFeel::drawChannelBackground(juce::Graphics &g,
         juce::AffineTransform::scale((float)w / (float)bounds.getWidth(),
                                      (float)h / (float)bounds.getHeight()));
     paintChannelBackground(into, bounds.withZeroOrigin(), base);
-
-    if (isPanelLit())
-      paintBrushedTexture(into, bounds.withZeroOrigin());
   }
 
-  if (backgrounds.size() >= 6)
+  // The texture's faint lines go onto a copy without alpha, where they blend
+  // as they would onto the window. An image with alpha rounds them a level or
+  // two lighter. An opaque colour covers all of the picture, so the copy
+  // loses nothing.
+  if (lit && base.isOpaque()) {
+    juce::Image textured(juce::Image::RGB, w, h, false);
+    juce::Graphics into(textured);
+    into.drawImageAt(picture, 0, 0);
+    const juce::Point<int> from(juce::roundToInt((float)at.x * scale),
+                                juce::roundToInt((float)at.y * scale));
+    layTile(into, brushTile(scale, false), from, textured.getBounds(), 1.0f);
+    picture = textured;
+  }
+
+  // One for each channel in view, with room for a resize to bring in a new
+  // size before the old ones go.
+  if (backgrounds.size() >= kBackgroundLimit)
     backgrounds.erase(backgrounds.begin());
 
   backgrounds.push_back({bounds.getWidth(), bounds.getHeight(), scale,
-                         base.getARGB(), isPanelLit(), picture});
+                         base.getARGB(), lit, at, picture});
   g.drawImage(picture, bounds.toFloat());
 }
 

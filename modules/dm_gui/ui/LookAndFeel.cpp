@@ -134,6 +134,53 @@ void LookAndFeel::setPanelLit(bool on) {
   backdrops.clear();
 }
 
+void LookAndFeel::windowResized(juce::Component &window) {
+  // Only a change of size counts. A plugin also lays its window out again at
+  // the same size, such as when a section folds, and that is no drag.
+  const auto size = window.getBounds().withZeroOrigin();
+
+  if (!panelLit || size == resizedSize)
+    return;
+
+  resizedSize = size;
+
+  const auto now = juce::Time::getMillisecondCounter();
+
+  // A window is sized while it is made, and a host may size it again as it
+  // takes it, so nothing in its first moments is a drag.
+  if (resizedWindow.getComponent() != &window) {
+    resizedWindow = &window;
+    firstResize = now;
+    lastResize = now;
+    return;
+  }
+
+  const bool settled = now - firstResize >= (juce::uint32)openSettleMs;
+  const bool inARun = now - lastResize < (juce::uint32)dragGapMs;
+
+  lastResize = now;
+
+  // The first resize of a run is painted lit, so a single change of size,
+  // such as a zoom, never shows unlit.
+  if (!settled || (!inARun && !resizing))
+    return;
+
+  resizing = true;
+  resizeQuiet.startTimer(resizeQuietMs);
+}
+
+void LookAndFeel::endResize() {
+  resizeQuiet.stopTimer();
+
+  if (!resizing)
+    return;
+
+  resizing = false;
+
+  if (auto *window = resizedWindow.getComponent())
+    window->repaint();
+}
+
 bool isPanelLit(const juce::Component &c) {
   const auto *lnf = dynamic_cast<const LookAndFeel *>(&c.getLookAndFeel());
   return lnf != nullptr && lnf->isPanelLit();
@@ -694,7 +741,8 @@ void LookAndFeel::drawChannelBackground(juce::Graphics &g,
 
   for (const auto &b : backgrounds)
     if (b.width == bounds.getWidth() && b.height == bounds.getHeight() &&
-        std::abs(b.scale - scale) < 1.0e-4f && b.base == base.getARGB()) {
+        std::abs(b.scale - scale) < 1.0e-4f && b.base == base.getARGB() &&
+        b.lit == isPanelLit()) {
       g.drawImage(b.picture, bounds.toFloat());
       return;
     }
@@ -712,15 +760,15 @@ void LookAndFeel::drawChannelBackground(juce::Graphics &g,
                                      (float)h / (float)bounds.getHeight()));
     paintChannelBackground(into, bounds.withZeroOrigin(), base);
 
-    if (panelLit)
+    if (isPanelLit())
       paintBrushedTexture(into, bounds.withZeroOrigin());
   }
 
   if (backgrounds.size() >= 6)
     backgrounds.erase(backgrounds.begin());
 
-  backgrounds.push_back(
-      {bounds.getWidth(), bounds.getHeight(), scale, base.getARGB(), picture});
+  backgrounds.push_back({bounds.getWidth(), bounds.getHeight(), scale,
+                         base.getARGB(), isPanelLit(), picture});
   g.drawImage(picture, bounds.toFloat());
 }
 
@@ -1084,7 +1132,7 @@ void LookAndFeel::drawRotarySlider(juce::Graphics &g, int x, int y, int width,
   // On a lit panel the panel paints the long shadow, which falls past the
   // knob's own bounds, and the knob keeps a contact shadow under its collar.
   // See paintControlLight.
-  if (panelLit) {
+  if (isPanelLit()) {
     g.setColour(juce::Colours::black.withAlpha(kContactShadow * dim));
     g.fillEllipse(
         body.translated(bodyR * 0.04f, bodyR * 0.08f).expanded(bodyR * 0.03f));

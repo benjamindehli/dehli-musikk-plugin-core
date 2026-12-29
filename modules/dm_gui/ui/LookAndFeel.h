@@ -131,7 +131,40 @@ public:
   /// draws its contact shadow while the panel is lit. See paintPanelLight and
   /// paintBackdropFromParent.
   void setPanelLit(bool);
-  bool isPanelLit() const noexcept { return panelLit; }
+
+  /// Whether the light is drawn now: lit by setPanelLit and not held back
+  /// while a window is being resized.
+  bool isPanelLit() const noexcept { return panelLit && !resizing; }
+
+  /// Tells the look and feel that @p window has been resized, from the
+  /// window's resized(). A resize repaints the whole window, and the light
+  /// makes that about three times as slow, so a drag of the window's corner
+  /// is painted unlit. Only a change of size counts, and only once
+  /// openSettleMs have passed since the window was first sized, so a window
+  /// that opens is painted lit. A single resize, such as a zoom change, is
+  /// painted lit too. A resize that comes within dragGapMs of the one before
+  /// turns the light off, and the light comes back, with one repaint of the
+  /// window, once resizes have stopped for resizeQuietMs.
+  void windowResized(juce::Component &window);
+
+  /// Ends a resize now, as the timer does once resizes stop: the light comes
+  /// back and the window is repainted. Does nothing outside a resize.
+  void endResize();
+
+  /// Whether a resize is holding the light back.
+  bool isResizing() const noexcept { return resizing; }
+
+  /// How long after the last resize the light comes back.
+  static constexpr int resizeQuietMs = 150;
+
+  /// How close two resizes must be to count as a drag. Longer than
+  /// resizeQuietMs, since the time between two steps of a drag includes
+  /// painting the first, and a lit paint of a large window at a high scale
+  /// can take longer than resizeQuietMs.
+  static constexpr int dragGapMs = 500;
+
+  /// How long after a window is first sized its resizes start to count.
+  static constexpr int openSettleMs = 1000;
 
   /// The picture paintBackdropFromParent draws, at @p scale, from a cache.
   /// The picture is keyed by everything the backdrop is painted from: where
@@ -149,6 +182,29 @@ public:
 private:
   bool panelLit = false;
 
+  /// Set from the second of a run of resizes until they stop.
+  bool resizing = false;
+
+  /// When the window was first sized and when it was last resized, from
+  /// Time::getMillisecondCounter.
+  juce::uint32 firstResize = 0;
+  juce::uint32 lastResize = 0;
+
+  /// The size the last counted resize left the window at.
+  juce::Rectangle<int> resizedSize;
+
+  /// The window being resized, repainted when the light comes back.
+  juce::Component::SafePointer<juce::Component> resizedWindow;
+
+  /// Brings the light back once resizes have stopped. One per look and feel,
+  /// so each plugin instance has its own.
+  struct ResizeQuiet : juce::Timer {
+    explicit ResizeQuiet(LookAndFeel &o) : owner(o) {}
+    void timerCallback() override { owner.endResize(); }
+    LookAndFeel &owner;
+  };
+  ResizeQuiet resizeQuiet{*this};
+
   /// Backdrops by key. Emptied when it grows past a limit, since keys from
   /// light that has since changed are never asked for again.
   std::unordered_map<std::uint64_t, juce::Image> backdrops;
@@ -157,6 +213,7 @@ private:
     int width = 0, height = 0;
     float scale = 0.0f;
     juce::uint32 base = 0;
+    bool lit = false;
     juce::Image picture;
   };
 

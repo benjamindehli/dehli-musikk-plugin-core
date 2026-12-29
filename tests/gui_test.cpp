@@ -588,6 +588,112 @@ void testKeyLightFalls() {
   window.setLookAndFeel(nullptr);
 }
 
+/// Whether two pictures of the same size match pixel for pixel.
+bool samePicture(const juce::Image &a, const juce::Image &b) {
+  if (a.getBounds() != b.getBounds())
+    return false;
+
+  for (int y = 0; y < a.getHeight(); ++y)
+    for (int x = 0; x < a.getWidth(); ++x)
+      if (a.getPixelAt(x, y) != b.getPixelAt(x, y))
+        return false;
+
+  return true;
+}
+
+/// A drag of the window's corner is painted unlit, and the light comes back
+/// once it stops. A window that opens, or changes size once, stays lit.
+void testLightOffWhileResizing() {
+  section("Resizing a lit window");
+
+  dm::ui::LookAndFeel lnf;
+  lnf.setPanelLit(true);
+
+  LitChannel window;
+  window.setLookAndFeel(&lnf);
+
+  dm::ui::Slider knob;
+  knob.setSliderStyle(juce::Slider::RotaryVerticalDrag);
+  knob.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+  knob.setColour(juce::Slider::rotarySliderFillColourId, juce::Colours::lime);
+  knob.setValue(knob.getMaximum());
+  knob.setBounds(6, 40, 28, 28);
+  window.addAndMakeVisible(knob);
+
+  // The same window painted by a look and feel of its own, lit or not, to
+  // compare with.
+  const auto paintedBy = [&](bool lit, int width) {
+    dm::ui::LookAndFeel other;
+    other.setPanelLit(lit);
+    LitChannel copy;
+    copy.setLookAndFeel(&other);
+    dm::ui::Slider twin;
+    twin.setSliderStyle(juce::Slider::RotaryVerticalDrag);
+    twin.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    twin.setColour(juce::Slider::rotarySliderFillColourId, juce::Colours::lime);
+    twin.setValue(twin.getMaximum());
+    twin.setBounds(knob.getBounds());
+    copy.addAndMakeVisible(twin);
+    copy.setSize(width, 200);
+    auto image = picture(copy);
+    copy.removeChildComponent(&twin);
+    copy.setLookAndFeel(nullptr);
+    return image;
+  };
+
+  const auto resizeTo = [&](int width) {
+    window.setSize(width, 200);
+    lnf.windowResized(window);
+  };
+
+  // Made, then sized again straight away, as a host may do.
+  resizeTo(60);
+  resizeTo(64);
+  check(lnf.isPanelLit() && !lnf.isResizing(),
+        "a window that opens is lit, sized twice at once");
+
+  juce::Thread::sleep(dm::ui::LookAndFeel::openSettleMs + 50);
+
+  resizeTo(66);
+  check(lnf.isPanelLit(), "a single change of size stays lit");
+
+  resizeTo(70);
+  check(!lnf.isPanelLit() && lnf.isResizing(),
+        "a second one straight after starts a drag, unlit");
+  check(!dm::ui::isPanelLit(window), "and the panel reads unlit");
+  check(samePicture(picture(window), paintedBy(false, 70)),
+        "and paints as an unlit panel does");
+
+  // Laid out again at the same size, which is no resize.
+  lnf.windowResized(window);
+  check(lnf.isResizing(), "laying out at the same size changes nothing");
+
+  // What the timer does once resizes stop.
+  lnf.endResize();
+  check(lnf.isPanelLit() && !lnf.isResizing(),
+        "once the drag stops the light comes back");
+  check(samePicture(picture(window), paintedBy(true, 70)),
+        "and paints as a lit panel does, with nothing kept from the drag");
+
+  lnf.endResize();
+  check(lnf.isPanelLit(), "ending it twice does no harm");
+
+  // A step that comes later than the light would come back, as on a window
+  // slow to paint, is still part of the drag.
+  juce::Thread::sleep(dm::ui::LookAndFeel::resizeQuietMs + 100);
+  resizeTo(72);
+  check(lnf.isResizing(), "a drag whose steps are slow to paint still counts");
+  lnf.endResize();
+
+  lnf.setPanelLit(false);
+  resizeTo(74);
+  resizeTo(78);
+  check(!lnf.isResizing(), "an unlit panel ignores resizes");
+
+  window.removeChildComponent(&knob);
+  window.setLookAndFeel(nullptr);
+}
+
 void testKeyboardFocus() {
   section("Keyboard focus");
 
@@ -893,6 +999,7 @@ int main() {
   testLightRepaint();
   testLitPanel();
   testKeyLightFalls();
+  testLightOffWhileResizing();
   testKeyboardFocus();
   testRecessStaysOutside();
   testAverageColour();

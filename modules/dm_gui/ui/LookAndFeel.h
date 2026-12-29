@@ -192,10 +192,12 @@ void paintChannelBackground(const juce::Component &, juce::Graphics &,
 /// Whether the component's look and feel is this module's with the panel lit.
 bool isPanelLit(const juce::Component &);
 
-/// The key light over part of a panel: a little lighter towards the top left
-/// of the window and darker towards the bottom right, over a ground made 10%
-/// darker to make up for what the light adds. Measured from the window, so
-/// neighbouring panels join without a seam. Does nothing on an unlit panel.
+/// The key light over part of a panel: a lamp far off above the top left, so
+/// it crosses the window in straight bands along the way the knob shadows
+/// fall. It is a little lighter towards the top left of the window and only
+/// gets darker towards the bottom right, over a ground made 10% darker to make
+/// up for what the light adds. Measured from the window, so neighbouring
+/// panels join without a seam. Does nothing on an unlit panel.
 /// paintChannelBackground with a component calls it, so a channel needs no
 /// call of its own.
 void paintPanelLight(const juce::Component &, juce::Graphics &,

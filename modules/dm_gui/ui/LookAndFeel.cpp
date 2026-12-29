@@ -46,6 +46,12 @@ constexpr float kKnobGlowMidRing = 0.04f;
 constexpr float kLampGlow = 0.11f;
 constexpr float kLampGlowMid = 0.04f;
 
+/// Which way the light falls, as across and down for each step along it. The
+/// knob shadows are moved by these, as fractions of the knob's radius, and the
+/// key light runs the same way, so the two agree everywhere on the panel.
+constexpr float kLightAcross = 0.22f;
+constexpr float kLightDown = 0.34f;
+
 /// Each of the overlapping ellipses of a knob's cast shadow, and its contact
 /// shadow.
 constexpr float kCastShadowStep = 0.0325f;
@@ -138,19 +144,23 @@ void paintPanelLight(const juce::Component &c, juce::Graphics &g,
   if (!isPanelLit(c) || area.isEmpty())
     return;
 
-  // A light above the window, a little in from the left, fading to nothing
-  // part of the way across and to shade at the far corner.
+  // A lamp far off above the top left, so its light runs across the window in
+  // straight bands, the way the knob shadows fall: brightest at the window's
+  // top left corner, fading to nothing part of the way across and to shade
+  // at the far corner.
   auto *window = c.getTopLevelComponent();
   const auto origin = window->getLocalPoint(&c, juce::Point<int>()).toFloat();
   const auto w = (float)window->getWidth();
   const auto h = (float)window->getHeight();
-  const auto lightAt = juce::Point<float>(w * 0.30f, -h * 0.15f) - origin;
-  const auto reach = juce::jmax(w, h) * 1.05f;
+  const auto length = std::hypot(kLightAcross, kLightDown);
+  const juce::Point<float> along(kLightAcross / length, kLightDown / length);
+  const auto start = juce::Point<float>() - origin;
+  const auto reach = (w * along.x + h * along.y) * 1.08f;
 
-  // The light as it reads on its own: white at the lamp, gone at 0.45 of the
-  // way, then shade growing to the far end. A gradient blends colour and
-  // alpha separately between its stops, so white fading into black passes
-  // through grey.
+  // The light as it reads on its own: white at the top left, gone at 0.45 of
+  // the way, then shade growing to the far end. Every shade stop is black, so
+  // the panel only gets darker past the fade. A grey there would be lighter
+  // than the panel and brighten it again.
   const auto lightAtStop = [](float t) {
     constexpr float kFade = 0.45f;
 
@@ -158,10 +168,8 @@ void paintPanelLight(const juce::Component &c, juce::Graphics &g,
       return juce::Colours::white.withAlpha(kKeyLightWhite *
                                             (1.0f - t / kFade));
 
-    // Grey from white to black, at a strength from nothing to kKeyLightBlack.
     const auto u = (t - kFade) / (1.0f - kFade);
-    return juce::Colour::fromFloatRGBA(1.0f - u, 1.0f - u, 1.0f - u,
-                                       kKeyLightBlack * u);
+    return juce::Colours::black.withAlpha(kKeyLightBlack * u);
   };
 
   // The darker ground and the light go down as one fill, which costs half of
@@ -178,9 +186,9 @@ void paintPanelLight(const juce::Component &c, juce::Graphics &g,
                                        ink.getFloatBlue() * share, total);
   };
 
-  juce::ColourGradient light(onGround(lightAtStop(0.0f)), lightAt,
-                             onGround(lightAtStop(1.0f)),
-                             lightAt + juce::Point<float>(reach, 0.0f), true);
+  juce::ColourGradient light(onGround(lightAtStop(0.0f)), start,
+                             onGround(lightAtStop(1.0f)), start + along * reach,
+                             false);
 
   for (int i = 1; i < kStops; ++i) {
     const auto t = (float)i / (float)kStops;
@@ -234,7 +242,8 @@ void fillCastShadow(juce::Graphics &g, juce::Point<float> centre, float bodyR,
     return 1.0f - std::pow(1.0f - step, (float)layers);
   };
 
-  const auto middle = centre.translated(bodyR * 0.22f, bodyR * 0.34f);
+  const auto middle =
+      centre.translated(bodyR * kLightAcross, bodyR * kLightDown);
   const auto reach = bodyR * (1.0f + kGrowth * ((float)kSteps + 0.5f));
 
   // Each step's depth at the middle of its ring, so the gradient runs through

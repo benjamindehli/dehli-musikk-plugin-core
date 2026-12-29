@@ -260,6 +260,21 @@ int apart(juce::Colour a, juce::Colour b) {
                     std::abs(a.getBlue() - b.getBlue()));
 }
 
+/// The average colour along row @p y from @p x0 to @p x1, inclusive.
+juce::Colour rowAverage(const juce::Image &image, int y, int x0, int x1) {
+  int r = 0, g = 0, b = 0;
+  for (int x = x0; x <= x1; ++x) {
+    const auto c = image.getPixelAt(x, y);
+    r += c.getRed();
+    g += c.getGreen();
+    b += c.getBlue();
+  }
+  const auto n = x1 - x0 + 1;
+  return juce::Colour((juce::uint8)((r + n / 2) / n),
+                      (juce::uint8)((g + n / 2) / n),
+                      (juce::uint8)((b + n / 2) / n));
+}
+
 /// A knob turned or a lamp switched repaints the panel as far as its light
 /// reaches, and nothing else does.
 void testLightRepaint() {
@@ -383,14 +398,23 @@ void testLitPanel() {
   // Low on the channel, clear of the knob and the lamp, where the light has
   // turned to shade.
   const juce::Point<int> ground(20, 190);
-  const auto unlitGround = picture(channel).getPixelAt(ground.x, ground.y);
+
+  // Averaged over a patch round the point, since the lit panel's texture
+  // lifts and deepens single pixels.
+  const auto groundAround = [&ground](const juce::Image &image) {
+    float sum = 0.0f;
+    for (int y = ground.y - 4; y <= ground.y + 4; ++y)
+      for (int x = ground.x - 6; x <= ground.x + 6; ++x)
+        sum += image.getPixelAt(x, y).getBrightness();
+    return sum / (9.0f * 13.0f);
+  };
+  const auto unlitGround = groundAround(picture(channel));
 
   lnf.setPanelLit(true);
   check(lnf.isPanelLit() && dm::ui::isPanelLit(channel),
         "and a plugin can light it");
 
-  check(picture(channel).getPixelAt(ground.x, ground.y).getBrightness() <
-            unlitGround.getBrightness(),
+  check(groundAround(picture(channel)) < unlitGround,
         "lit, the ground in the shade is darker");
 
   {
@@ -449,15 +473,18 @@ void testLitPanel() {
   }
 
   // The lamp is opaque, so it paints its own backdrop. Lit, that is the
-  // channel's own, light and shadow included, so its corner matches what the
-  // channel shows there with the lamp gone.
+  // channel's own, light and shadow included, so it matches what the channel
+  // shows there with the lamp gone. The texture's lines run through it, so a
+  // stretch of row on each side of the glass is compared on average.
   {
     const auto with = picture(channel);
     lamp.setVisible(false);
     const auto without = picture(channel);
     lamp.setVisible(true);
-    check(apart(with.getPixelAt(1, 71), without.getPixelAt(1, 71)) <= 1 &&
-              apart(with.getPixelAt(30, 71), without.getPixelAt(30, 71)) <= 1,
+    check(apart(rowAverage(with, 71, 1, 8), rowAverage(without, 71, 1, 8)) <=
+                  1 &&
+              apart(rowAverage(with, 71, 30, 38),
+                    rowAverage(without, 71, 30, 38)) <= 1,
           "an opaque lamp shows the channel's background behind it");
   }
 
@@ -480,8 +507,10 @@ void testLitPanel() {
     lamp.setVisible(false);
     const auto without = picture(channel);
     lamp.setVisible(true);
-    check(apart(with.getPixelAt(1, 71), without.getPixelAt(1, 71)) <= 1 &&
-              apart(with.getPixelAt(30, 71), without.getPixelAt(30, 71)) <= 1,
+    check(apart(rowAverage(with, 71, 1, 8), rowAverage(without, 71, 1, 8)) <=
+                  1 &&
+              apart(rowAverage(with, 71, 30, 38),
+                    rowAverage(without, 71, 30, 38)) <= 1,
           "and the new picture shows the channel as it now is");
 
     knob.setValue(knob.getMaximum());
@@ -692,6 +721,151 @@ void testLightOffWhileResizing() {
 
   window.removeChildComponent(&knob);
   window.setLookAndFeel(nullptr);
+}
+
+/// A lit panel can lay the brushed texture over itself, with its lines
+/// running down or across, copied from a tile by the panel's place, so panels
+/// side by side differ and the texture moves with what a viewport scrolls.
+void testPanelTexture() {
+  section("The texture on any panel");
+
+  dm::ui::LookAndFeel lnf;
+
+  juce::Component panel;
+  panel.setLookAndFeel(&lnf);
+  panel.setBounds(0, 0, 300, 80);
+
+  const auto paintIt = [&](bool across, float corner) {
+    juce::Image image(juce::Image::RGB, panel.getWidth(), panel.getHeight(),
+                      true);
+    juce::Graphics g(image);
+    g.fillAll(dm::ui::colours::panel);
+    dm::ui::paintPanelTexture(panel, g, panel.getLocalBounds(), across, corner);
+    return image;
+  };
+
+  // How much each pixel differs from the next one along a row and down a
+  // column, added up. Streaks running across change little along a row.
+  const auto steps = [](const juce::Image &image) {
+    long along = 0, down = 0;
+    for (int y = 0; y + 1 < image.getHeight(); ++y)
+      for (int x = 0; x + 1 < image.getWidth(); ++x) {
+        const auto c = image.getPixelAt(x, y);
+        along += apart(c, image.getPixelAt(x + 1, y));
+        down += apart(c, image.getPixelAt(x, y + 1));
+      }
+    return std::make_pair(along, down);
+  };
+
+  const auto plain = paintIt(true, 0.0f);
+  check(samePicture(plain, paintIt(false, 0.0f)) &&
+            plain.getPixelAt(150, 40) == dm::ui::colours::panel,
+        "an unlit panel has no texture");
+
+  lnf.setPanelLit(true);
+
+  const auto across = paintIt(true, 0.0f);
+  check(!samePicture(across, plain), "a lit panel has it");
+
+  const auto [alongRows, downColumns] = steps(across);
+  check(alongRows * 2 < downColumns, "the streaks run across when asked");
+
+  const auto down = paintIt(false, 0.0f);
+  const auto [alongRows2, downColumns2] = steps(down);
+  check(downColumns2 * 2 < alongRows2, "and down otherwise");
+
+  check(lnf.tileCount() == 2, "one tile for each direction");
+  check(samePicture(paintIt(true, 0.0f), across) && lnf.tileCount() == 2,
+        "and painting again copies the kept tile");
+
+  // Two channels side by side, inside a holder the size of both.
+  {
+    juce::Component holder, left, right;
+    holder.setLookAndFeel(&lnf);
+    holder.setBounds(0, 0, 80, 200);
+    left.setBounds(0, 0, 40, 200);
+    right.setBounds(40, 0, 40, 200);
+    holder.addAndMakeVisible(left);
+    holder.addAndMakeVisible(right);
+
+    const auto channel = [](juce::Component &c) {
+      juce::Image image(juce::Image::RGB, c.getWidth(), c.getHeight(), true);
+      juce::Graphics g(image);
+      g.fillAll(dm::ui::colours::channel);
+      dm::ui::paintPanelTexture(c, g, c.getLocalBounds());
+      return image;
+    };
+
+    check(!samePicture(channel(left), channel(right)),
+          "channels side by side each show lines of their own");
+
+    // A channel's kept picture holds its own lines, the same as laying them
+    // fresh over its plain picture, so each channel keeps one and painting
+    // again reuses it.
+    const auto kept = [](juce::Component &c) {
+      juce::Image image(juce::Image::RGB, c.getWidth(), c.getHeight(), true);
+      juce::Graphics g(image);
+      dm::ui::paintChannelBackground(c, g, c.getLocalBounds(),
+                                     dm::ui::colours::channel);
+      return image;
+    };
+    const auto fresh = [](juce::Component &c) {
+      juce::Image ground(juce::Image::ARGB, c.getWidth(), c.getHeight(), true);
+      {
+        juce::Graphics g(ground);
+        dm::ui::paintChannelBackground(g, c.getLocalBounds(),
+                                       dm::ui::colours::channel);
+      }
+      juce::Image image(juce::Image::RGB, c.getWidth(), c.getHeight(), true);
+      juce::Graphics g(image);
+      g.drawImageAt(ground, 0, 0);
+      dm::ui::paintPanelTexture(c, g, c.getLocalBounds());
+      dm::ui::paintPanelLight(c, g, c.getLocalBounds());
+      return image;
+    };
+    const auto held = lnf.backgroundCount();
+    check(samePicture(kept(left), fresh(left)) &&
+              samePicture(kept(right), fresh(right)),
+          "a channel's kept picture holds its own lines");
+    check(lnf.backgroundCount() == held + 2,
+          "and each channel side by side keeps a picture of its own");
+    kept(left);
+    kept(right);
+    check(lnf.backgroundCount() == held + 2, "which painting again reuses");
+
+    // In a viewport, a scroll moves the channel and its lines together.
+    juce::Viewport viewport;
+    viewport.setLookAndFeel(&lnf);
+    viewport.setBounds(0, 0, 60, 200);
+    viewport.setViewedComponent(&holder, false);
+    const auto before = channel(right);
+    viewport.setViewPosition(30, 0);
+    check(samePicture(channel(right), before),
+          "and a channel keeps its lines when it scrolls");
+    viewport.setViewedComponent(nullptr, false);
+    viewport.setLookAndFeel(nullptr);
+
+    holder.removeAllChildren();
+    holder.setLookAndFeel(nullptr);
+  }
+
+  const auto rounded = paintIt(true, 8.0f);
+  check(rounded.getPixelAt(0, 0) == dm::ui::colours::panel &&
+            rounded.getPixelAt(150, 40) == across.getPixelAt(150, 40),
+        "a rounded corner keeps it inside the corners");
+
+  // The texture follows the light while a window is being resized.
+  lnf.windowResized(panel);
+  juce::Thread::sleep(dm::ui::LookAndFeel::openSettleMs + 50);
+  panel.setSize(310, 80);
+  lnf.windowResized(panel);
+  panel.setSize(300, 80);
+  lnf.windowResized(panel);
+  check(lnf.isResizing() && samePicture(paintIt(true, 0.0f), plain),
+        "and it is left out during a drag");
+  lnf.endResize();
+
+  panel.setLookAndFeel(nullptr);
 }
 
 void testKeyboardFocus() {
@@ -1000,6 +1174,7 @@ int main() {
   testLitPanel();
   testKeyLightFalls();
   testLightOffWhileResizing();
+  testPanelTexture();
   testKeyboardFocus();
   testRecessStaysOutside();
   testAverageColour();

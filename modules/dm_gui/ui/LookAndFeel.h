@@ -117,12 +117,24 @@ public:
   juce::Font getPopupMenuFont() override;
   juce::Font getSliderPopupFont(juce::Slider &) override;
 
-  /// paintChannelBackground, drawn from a cached picture keyed by size, scale
-  /// and colour. The grain starts at each channel's own corner, so one picture
-  /// serves every channel of the same size. A lit panel adds a fine brushed
-  /// texture to the picture.
-  void drawChannelBackground(juce::Graphics &, juce::Rectangle<int> bounds,
-                             juce::Colour base);
+  /// paintChannelBackground for @p channel, drawn from a cached picture keyed
+  /// by size, scale and colour. The grain starts at each channel's own corner,
+  /// so unlit, one picture serves every channel of the same size. Lit, the
+  /// picture also holds the brushed texture as paintPanelTexture lays it, so
+  /// each channel keeps a picture of its own with its own lines.
+  void drawChannelBackground(const juce::Component &channel, juce::Graphics &,
+                             juce::Rectangle<int> bounds, juce::Colour base);
+
+  /// The brushed texture as a seamless tile at @p scale, its lines running
+  /// across or down, made the first time it is asked for. paintPanelTexture
+  /// lays it.
+  const juce::Image &brushTile(float scale, bool across);
+
+  /// How many brushed tiles are held, for tests.
+  size_t tileCount() const noexcept { return tiles.size(); }
+
+  /// How many channel background pictures are held, for tests.
+  size_t backgroundCount() const noexcept { return backgrounds.size(); }
 
   /// Lights the panel: a key light across the window, glow from lit knobs and
   /// lamps, longer knob shadows and a fine texture. Off by default, so a plugin
@@ -214,12 +226,24 @@ private:
     float scale = 0.0f;
     juce::uint32 base = 0;
     bool lit = false;
+    juce::Point<int> at;
     juce::Image picture;
   };
 
-  /// The few sizes in use at once. Kept short, since a resize makes the old
-  /// sizes useless.
+  /// The pictures in use at once: a few sizes unlit, one for each channel in
+  /// view lit. The oldest goes first, since a resize makes the old sizes
+  /// useless.
   std::vector<Background> backgrounds;
+  static constexpr std::size_t kBackgroundLimit = 48;
+
+  struct Tile {
+    float scale = 0.0f;
+    bool across = false;
+    juce::Image picture;
+  };
+
+  /// The brushed tile for each direction at the scales in use.
+  std::vector<Tile> tiles;
 
   /// Keeps the grain tile alive while any editor is open, so it is released
   /// on the message thread when the last editor closes. A static here would
@@ -259,6 +283,19 @@ bool isPanelLit(const juce::Component &);
 /// call of its own.
 void paintPanelLight(const juce::Component &, juce::Graphics &,
                      juce::Rectangle<int> area);
+
+/// The lit panel's brushed texture over @p area of a panel, the same as the
+/// channels have. Its lines run down the area, as on the channels, or with
+/// @p across they run across it, for a panel wider than it is tall. Call it
+/// after the panel's fill and before its key light. A @p corner keeps it
+/// inside a rectangle with corners rounded that much. It is copied from a
+/// seamless tile the look and feel keeps, laid from the panel's place in the
+/// window, so neighbouring panels each show their own lines and the texture
+/// moves with anything a viewport scrolls. paintChannelBackground with a
+/// component lays it on a channel. Does nothing on an unlit panel.
+void paintPanelTexture(const juce::Component &, juce::Graphics &,
+                       juce::Rectangle<int> area, bool across = false,
+                       float corner = 0.0f);
 
 /// The light the controls on a panel give off, painted on the panel before
 /// they draw: each knob's cast shadow and the glow of its lit ring, and the
